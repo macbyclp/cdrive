@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { canAccessFolder } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
+import { validFileName } from "@/lib/agent-upload";
 
 async function breadcrumb(folderId: string | null) {
   const trail: { id: string; name: string }[] = [];
@@ -106,7 +107,7 @@ export async function GET(req: Request) {
   }
 }
 
-const createSchema = z.object({ name: z.string().min(1).max(NAME_MAX_LEN), parentId: z.string().nullable().optional() });
+const createSchema = z.object({ name: z.string().max(255).transform((s) => s.trim()).refine((n) => validFileName(n) && n.length <= NAME_MAX_LEN, "Geçersiz klasör adı (boş olamaz; / \\ ve kontrol karakterleri, \".\" ve \"..\" kullanılamaz; en çok 191 karakter)"), parentId: z.string().nullable().optional() });
 
 export async function POST(req: Request) {
   try {

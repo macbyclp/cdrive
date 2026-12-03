@@ -185,12 +185,29 @@ describe("POST /api/folders — oluşturma yetkisi", () => {
     expect((await post(admin, { name: "admin", parentId: parent.id })).status).toBe(200);
   });
 
-  it("geçersiz ad reddedilir: boş ve 255 karakterden uzun (400)", async () => {
+  it("geçersiz ad reddedilir: boş ve 191 karakterden uzun (400; VARCHAR(191) sınırı)", async () => {
     const a = await user();
     expect((await post(a, { name: "" })).status).toBe(400);
     expect((await post(a, { name: "x".repeat(256) })).status).toBe(400);
-    expect((await post(a, { name: "x".repeat(255) })).status).toBe(200);
+    expect((await post(a, { name: "x".repeat(192) })).status).toBe(400);
+    expect((await post(a, { name: "x".repeat(191) })).status).toBe(200);
     expect((await post(a, {})).status).toBe(400);
+  });
+
+  it("yalnız boşluk, / ve \\ içeren, '.', '..' ve kontrol karakterli adlar reddedilir (400, kayıt oluşmaz)", async () => {
+    const a = await user();
+    for (const name of ["   ", "\t\n", "a/b", "a\\b", ".", "..", " .. ", "a\u0000b", "a\u001fb", "a\nb"]) {
+      expect((await post(a, { name })).status, JSON.stringify(name)).toBe(400);
+    }
+    expect(await prisma.folder.count({ where: { ownerId: a.id } })).toBe(0);
+  });
+
+  it("ad kırpılarak saklanır", async () => {
+    const a = await user();
+    const res = await post(a, { name: "  rapor  " });
+    expect(res.status).toBe(200);
+    expect((await res.json()).name).toBe("rapor");
+    expect(await prisma.folder.count({ where: { ownerId: a.id, name: "rapor" } })).toBe(1);
   });
 
   it("çöp kutusundaki klasörün içine klasör açılamaz (404, kayıt oluşmaz) — regresyon", async () => {
@@ -334,13 +351,28 @@ describe("PATCH /api/folders/[id] — yeniden adlandırma", () => {
     expect(await nameOf(f.id)).toBe("a-dept");
   });
 
-  it("geçersiz ad reddedilir: boş ve 255 karakterden uzun (400), ad değişmez", async () => {
+  it("geçersiz ad reddedilir: boş ve 191 karakterden uzun (400; VARCHAR(191) sınırı), ad değişmez", async () => {
     const owner = await user();
     const f = await createTestFolder({ ownerId: owner.id, name: "orijinal" });
     expect((await patch(owner, f.id, { name: "" })).status).toBe(400);
-    expect((await patch(owner, f.id, { name: "y".repeat(256) })).status).toBe(400);
+    expect((await patch(owner, f.id, { name: "y".repeat(192) })).status).toBe(400);
+    expect(await nameOf(f.id)).toBe("orijinal");
+    expect((await patch(owner, f.id, { name: "y".repeat(191) })).status).toBe(200);
+    expect(await nameOf(f.id)).toBe("y".repeat(191));
+    await patch(owner, f.id, { name: "orijinal" });
     expect((await patch(owner, f.id, { name: 123 })).status).toBe(400);
     expect(await nameOf(f.id)).toBe("orijinal");
+  });
+
+  it("geçersiz ad (yalnız boşluk, '/', '..', kontrol karakteri) reddedilir (400), ad değişmez; geçerli ad kırpılarak saklanır", async () => {
+    const owner = await user();
+    const f = await createTestFolder({ ownerId: owner.id, name: "orijinal" });
+    for (const name of ["   ", "a/b", "a\\b", ".", "..", "a\u0000b", "a\tb"]) {
+      expect((await patch(owner, f.id, { name })).status, JSON.stringify(name)).toBe(400);
+      expect(await nameOf(f.id)).toBe("orijinal");
+    }
+    expect((await patch(owner, f.id, { name: "  yeni  " })).status).toBe(200);
+    expect(await nameOf(f.id)).toBe("yeni");
   });
 
   it("aynı üst klasörde mevcut kardeşle aynı ada yeniden adlandırma şu an serbesttir (benzersizlik kuralı yok)", async () => {
@@ -693,6 +725,27 @@ describe("/api/folders/[id]/tags", () => {
     expect((await addTag(mgrA, f.id, { tagId: t.id })).status).toBe(200);
     expect((await addTag(admin, f.id, { tagId: t.id })).status).toBe(200);
     expect(await count(f.id)).toBe(1);
+  });
+
+  it("var olmayan etiket 500 değil 404 döner, bağ oluşmaz", async () => {
+    const owner = await user();
+    const f = await createTestFolder({ ownerId: owner.id });
+    expect((await addTag(owner, f.id, { tagId: "yok-boyle-bir-etiket" })).status).toBe(404);
+    expect(await count(f.id)).toBe(0);
+  });
+
+  it("çöpteki klasöre etiket eklenemez/kaldırılamaz (404) — ADMIN dahil; var olmayan klasör de 404", async () => {
+    const owner = await user();
+    const admin = await user({ role: "ADMIN" });
+    const f = await createTestFolder({ ownerId: owner.id });
+    const t = await tag();
+    await prisma.folderTag.create({ data: { tagId: t.id, folderId: f.id } });
+    await prisma.folder.update({ where: { id: f.id }, data: { deletedAt: new Date() } });
+    expect((await addTag(owner, f.id, { tagId: t.id })).status).toBe(404);
+    expect((await removeTag(owner, f.id, t.id)).status).toBe(404);
+    expect((await removeTag(admin, f.id, t.id)).status).toBe(404);
+    expect(await count(f.id)).toBe(1);
+    expect((await addTag(admin, "yok-boyle-bir-id", { tagId: t.id })).status).toBe(404);
   });
 
   it("tagId eksikse 400 döner", async () => {

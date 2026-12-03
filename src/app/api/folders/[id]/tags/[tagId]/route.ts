@@ -11,6 +11,9 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     const ok = await canAccessFolder(user, id, "EDIT");
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
+    const folder = await prisma.folder.findUnique({ where: { id }, select: { deletedAt: true } });
+    if (!folder || folder.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
+
     await prisma.folderTag.deleteMany({ where: { tagId, folderId: id } });
     return NextResponse.json({ ok: true });
   } catch (err) {
