@@ -236,8 +236,7 @@ export async function writeChunk(user: User, id: string, index: number, body: Re
     const fresh = (await readSession(id)) ?? s;
     // Parça yazılırken tamamlama başlamış olabilir: meta'ya işlenmez.
     if (fresh.completing) throw new UploadError("Yükleme tamamlanıyor; parça kabul edilmiyor", 409);
-    if (!fresh.received
-.includes(index)) fresh.received = [...fresh.received, index].sort((a, b) => a - b);
+    if (!fresh.received.includes(index)) fresh.received = [...fresh.received, index].sort((a, b) => a - b);
     const { meta } = await paths(id);
     await fs.writeFile(meta, JSON.stringify(fresh));
     return fresh;
