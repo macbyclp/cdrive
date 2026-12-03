@@ -31,12 +31,16 @@ export default function NotificationBell({ canManageOrders = false }: { canManag
   const [older, setOlder] = useState<Notification[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   function load() {
     fetch(withBasePath("/api/notifications"))
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("notifications"))))
       .then((d) => {
+        setLoadError(false);
+        setLoaded(true);
         setItems(d.notifications ?? []);
         setUnreadCount(d.unreadCount ?? 0);
         // Eski sayfalar yüklenmediyse "daha fazla" durumu ilk sayfadan gelir.
@@ -45,7 +49,7 @@ export default function NotificationBell({ canManageOrders = false }: { canManag
           return o;
         });
       })
-      .catch(() => {});
+      .catch(() => setLoadError(true));
   }
 
   async function loadMore() {
@@ -131,9 +135,9 @@ export default function NotificationBell({ canManageOrders = false }: { canManag
             )}
           </div>
           <div className="max-h-80 overflow-y-auto">
-            {items.length === 0 && (
+            {items.length === 0 && (loaded || loadError) && (
               <p className="p-4 text-center text-sm" style={{ color: "var(--text-tertiary)" }}>
-                Henüz bildirim yok.
+                {loadError ? "Bildirimler yüklenemedi." : "Henüz bildirim yok."}
               </p>
             )}
             {[...items, ...older].map((n) => (
