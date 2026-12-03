@@ -15,7 +15,10 @@ export async function POST(req: Request) {
     const { user, tokenId, agent } = await authenticateAgent(req);
     const limited = limitOr429("agent-upload", tokenId, 60, 60_000);
     if (limited) return limited;
-    const declared = Number(req.headers.get("content-length") ?? 0);
+    // Content-Length zorunlu: yoksa (ör. chunked) req.formData() gövdeyi sınırsız belleğe alırdı. Akışlı sınır yerine en basit güvenli yol: 411.
+    const lenHeader = req.headers.get("content-length");
+    const declared = lenHeader === null || lenHeader.trim() === "" ? NaN : Number(lenHeader);
+    if (!Number.isFinite(declared) || declared < 0) return NextResponse.json({ error: "Content-Length başlığı gerekli" }, { status: 411 });
     if (declared > MAX_AGENT_UPLOAD_BYTES + 1_000_000) return NextResponse.json({ error: "Dosya çok büyük" }, { status: 413 });
 
     const form = await req.formData();
