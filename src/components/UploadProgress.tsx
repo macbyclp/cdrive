@@ -9,9 +9,11 @@ export type UploadItem = {
   size: number;
   loaded: number;
   /** sending: bayt gönderiliyor · processing: gönderildi, sunucu işliyor · done · error */
-  status: "sending" | "processing" | "done" | "error";
+  status: "sending" | "processing" | "done" | "error" | "cancelled";
   error?: string;
   abort?: () => void;
+  /** Hata sonrası "Yeniden dene" (varsa kaldığı yerden devam eder). */
+  retry?: () => void;
 };
 
 /** Sağ altta yüzen yükleme paneli: genel ilerleme + dosya başına çubuk. Bitince kullanıcı kapatır (hatalar okunabilsin). */
@@ -28,7 +30,7 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
   const doneCount = items.filter((i) => i.status === "done").length;
   const errorCount = items.filter((i) => i.status === "error").length;
   // Çok dosyada yalnızca etkin + son birkaç dosyayı göster (panel ekranı kaplamasın).
-  const visible = items.filter((i) => i.status === "sending" || i.status === "processing" || i.status === "error").concat(items.filter((i) => i.status === "done").slice(-2)).slice(0, 6);
+  const visible = items.filter((i) => i.status === "sending" || i.status === "processing" || i.status === "error" || i.status === "cancelled").concat(items.filter((i) => i.status === "done").slice(-2)).slice(0, 6);
 
   return (
     <div
@@ -82,11 +84,17 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
                 <span className="shrink-0" style={{ color: i.status === "error" ? "var(--danger)" : "var(--text-secondary)" }}>
                   {i.status === "done" && "✓"}
                   {i.status === "error" && (i.error ?? t("failed"))}
+                  {i.status === "cancelled" && t("cancelled")}
                   {i.status === "processing" && t("processing")}
                   {i.status === "sending" && `${p}%`}
                 </span>
+                {(i.status === "error" || i.status === "cancelled") && i.retry && (
+                  <button className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.retry} aria-label={t("retryAria", { name: i.name })}>
+                    {t("retry")}
+                  </button>
+                )}
                 {i.status === "sending" && i.abort && (
-                  <button className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.abort} aria-label={t("cancel")}>
+                  <button className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.abort} aria-label={t("cancelAria", { name: i.name })}>
                     ✕
                   </button>
                 )}

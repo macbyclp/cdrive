@@ -1,6 +1,14 @@
 // Tarayıcıda bayt bazlı yükleme ilerlemesi: fetch() yükleme ilerlemesini bildirmediği için XMLHttpRequest kullanılır.
 
-export type XhrUploadResult = { ok: boolean; status: number; data: unknown };
+export type XhrUploadResult = {
+  ok: boolean;
+  status: number;
+  data: unknown;
+  /** Kullanıcı iptal etti. */
+  cancelled?: boolean;
+  /** Parçalı yüklemede sunucuda kalan oturum: "Yeniden dene" kaldığı yerden devam eder. */
+  resumeId?: string;
+};
 
 export function xhrUpload(
   url: string,
