@@ -22,17 +22,39 @@ export class PackError extends Error {
   }
 }
 
+export const ZIP_PACK_MAX_DEPTH = 64;
+export const ZIP_PACK_MAX_NODES = 100_000;
+
+/**
+ * Klasör ağacını açık yığınla (özyinelemesiz) dolaşır. Çıktı sırası eski özyinelemeli sürümle aynıdır
+ * (önce klasörün dosyaları, sonra alt klasörler sırayla). Döngü (bozuk parentId), aşırı derinlik ve
+ * aşırı düğüm sayısı (boş klasör zincirleri dahil) PackError ile reddedilir.
+ */
 async function collectFolderTree(folderId: string, basePath: string, used: Set<string>, out: ZipEntry[]): Promise<void> {
-  const [files, subfolders] = await Promise.all([
-    prisma.file.findMany({ where: { folderId, deletedAt: null }, include: { currentVersion: true } }),
-    prisma.folder.findMany({ where: { parentId: folderId, deletedAt: null } }),
-  ]);
-  for (const f of files) {
-    if (!f.currentVersion) continue;
-    out.push({ path: dedupeZipPath(`${basePath}${safeZipSegment(f.name)}`, used), storageKey: f.currentVersion.storageKey, size: Number(f.currentVersion.size) });
-    if (out.length > ZIP_PACK_MAX_ENTRIES) throw new PackError("Seçimde çok fazla dosya var", 413);
+  const visited = new Set<string>();
+  let nodes = 0;
+  const stack: { id: string; path: string; depth: number }[] = [{ id: folderId, path: basePath, depth: 0 }];
+  while (stack.length > 0) {
+    const { id, path, depth } = stack.pop()!;
+    if (visited.has(id)) throw new PackError("Klasör yapısında döngü tespit edildi", 400);
+    visited.add(id);
+    if (depth > ZIP_PACK_MAX_DEPTH) throw new PackError(`Klasörler en fazla ${ZIP_PACK_MAX_DEPTH} seviye derinlikte olabilir`, 400);
+    if (++nodes > ZIP_PACK_MAX_NODES) throw new PackError("Seçimde çok fazla klasör var", 413);
+    const [files, subfolders] = await Promise.all([
+      prisma.file.findMany({ where: { folderId: id, deletedAt: null }, include: { currentVersion: true } }),
+      prisma.folder.findMany({ where: { parentId: id, deletedAt: null } }),
+    ]);
+    for (const f of files) {
+      if (!f.currentVersion) continue;
+      out.push({ path: dedupeZipPath(`${path}${safeZipSegment(f.name)}`, used), storageKey: f.currentVersion.storageKey, size: Number(f.currentVersion.size) });
+      if (out.length > ZIP_PACK_MAX_ENTRIES) throw new PackError("Seçimde çok fazla dosya var", 413);
+    }
+    nodes += files.length;
+    if (nodes > ZIP_PACK_MAX_NODES) throw new PackError("Seçimde çok fazla öğe var", 413);
+    for (let i = subfolders.length - 1; i >= 0; i--) {
+      stack.push({ id: subfolders[i].id, path: `${path}${safeZipSegment(subfolders[i].name)}/`, depth: depth + 1 });
+    }
   }
-  for (const sf of subfolders) await collectFolderTree(sf.id, `${basePath}${safeZipSegment(sf.name)}/`, used, out);
 }
 
 /**

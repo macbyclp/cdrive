@@ -7,6 +7,10 @@
  * kişinin bilgisayarında hedef dizinin DIŞINA dosya yazılabilir ("zip slip").
  */
 
+import { randomUUID } from "crypto";
+
+export const ZIP_DEDUPE_MAX_TRIES = 1000;
+
 /** Tek bir yol parçasını ZIP girdisi için güvenli hale getirir. */
 export function safeZipSegment(name: string): string {
   const cleaned = name.replace(/[\\/\u0000-\u001f]/g, "_").trim();
@@ -26,7 +30,14 @@ export function dedupeZipPath(path: string, used: Set<string>): string {
     const file = path.slice(slash + 1);
     const dot = file.lastIndexOf(".");
     const [stem, ext] = dot > 0 ? [file.slice(0, dot), file.slice(dot)] : [file, ""];
-    for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = `${dir}${stem} (${n})${ext}`;
+    for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+      // Sınırsız döngü olmasın: çok sayıda çakışmada kısa rastgele sonek kullan.
+      if (n > ZIP_DEDUPE_MAX_TRIES) {
+        candidate = `${dir}${stem} (${randomUUID().slice(0, 8)})${ext}`;
+        break;
+      }
+      candidate = `${dir}${stem} (${n})${ext}`;
+    }
   }
   used.add(candidate.toLowerCase());
   return candidate;

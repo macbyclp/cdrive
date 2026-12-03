@@ -144,6 +144,8 @@ export async function extractZipToFolder(opts: {
     const name = rawName === undefined ? null : sanitizeZipSegment(rawName);
     if (!name || name.startsWith(".")) {
       skipped++;
+      // Gizli dosyalar (ör. macOS __MACOSX/._*) bilinçli ve sessizce atlanır; yalnız kurtarılamayan ad açıklanır.
+      if (!name && errors.length < 10) errors.push(`${fullPath}: Geçersiz dosya adı, atlandı`);
       return;
     }
     const segments = splitSafeSegments(rawParts.join("/"));
