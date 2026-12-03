@@ -9,6 +9,7 @@ import { useMe } from "@/lib/useMe";
 import { formatCurrencyTL, formatDate } from "@/lib/format";
 import { orderTotal, orderCollected, orderRemaining } from "@/lib/orders";
 import { withBasePath } from "@/lib/basePath";
+import { useToast } from "@/components/ToastProvider";
 
 type OrderRow = {
   id: string;
@@ -66,6 +67,7 @@ export default function OrdersScreen({ mode }: { mode: "sales" | "accounting" | 
 }
 
 function OrdersScreenInner({ mode }: { mode: "sales" | "accounting" | "production" }) {
+  const toast = useToast();
   const { user, refresh: refreshMe } = useMe();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -111,9 +113,9 @@ function OrdersScreenInner({ mode }: { mode: "sales" | "accounting" | "productio
 
   function loadTemplates() {
     fetch(withBasePath("/api/order-templates"))
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("templates"))))
       .then((d) => setTemplates(Array.isArray(d) ? d : []))
-      .catch(() => {});
+      .catch(() => toast("Şablonlar yüklenemedi", "error"));
   }
 
   function applyTemplate(t: OrderTemplate) {

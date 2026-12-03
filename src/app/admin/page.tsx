@@ -1129,8 +1129,8 @@ function ClaudeCard() {
   useEffect(() => {
     fetch(withBasePath("/api/admin/claude"))
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setState(d))
-      .catch(() => {});
+      .then((d) => (d ? setState(d) : setError("Claude ayarları yüklenemedi")))
+      .catch(() => setError("Claude ayarları yüklenemedi"));
     fetch(withBasePath("/api/admin/claude/usage"))
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setUsage(d))

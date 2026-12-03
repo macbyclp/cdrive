@@ -126,7 +126,10 @@ export default function ChatScreen() {
         setContacts(d);
         return d;
       })
-      .catch(() => null);
+      .catch(() => {
+        toast("Sohbet listesi yüklenemedi", "error");
+        return null;
+      });
   }
 
   useEffect(() => {

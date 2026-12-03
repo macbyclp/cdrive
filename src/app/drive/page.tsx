@@ -296,6 +296,15 @@ function DriveInner() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // Hata yanıtı sessizce "boş liste" gibi görünmesin: ok değilse fırlat.
+    const fetchJson = async (url: string) => {
+      const res = await fetch(withBasePath(url));
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error ?? t("toast.loadFailed"));
+      }
+      return res.json();
+    };
     try {
       if (view === "search") {
         const params = new URLSearchParams({ q });
@@ -304,38 +313,32 @@ function DriveInner() {
         if (searchFilters.dateTo) params.set("dateTo", searchFilters.dateTo);
         if (searchFilters.minSizeMb) params.set("minSizeMb", searchFilters.minSizeMb);
         if (searchFilters.maxSizeMb) params.set("maxSizeMb", searchFilters.maxSizeMb);
-        const res = await fetch(withBasePath(`/api/search?${params.toString()}`));
-        const data = await res.json();
+        const data = await fetchJson(`/api/search?${params.toString()}`);
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "shared") {
-        const res = await fetch(withBasePath("/api/shared-with-me"));
-        const data = await res.json();
+        const data = await fetchJson("/api/shared-with-me");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "recent") {
-        const res = await fetch(withBasePath("/api/recent"));
-        const data = await res.json();
+        const data = await fetchJson("/api/recent");
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "starred") {
-        const res = await fetch(withBasePath("/api/stars"));
-        const data = await res.json();
+        const data = await fetchJson("/api/stars");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "trash") {
-        const res = await fetch(withBasePath("/api/trash"));
-        const data = await res.json();
+        const data = await fetchJson("/api/trash");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "media") {
-        const res = await fetch(withBasePath("/api/media"));
-        const data = await res.json();
+        const data = await fetchJson("/api/media");
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
@@ -398,10 +401,13 @@ function DriveInner() {
         if (cancelled || !f?.id) return;
         setApprovalTarget({ id: f.id, name: f.name, ownerId: f.ownerId });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) toast(t("toast.loadFailed"), "error");
+      });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approvalDeepLinkId]);
 
   function goFolder(id: string | null) {
@@ -1393,7 +1399,7 @@ function DriveInner() {
             </div>
           )}
 
-          {!loading && folders.length === 0 && files.length === 0 && (
+          {!loading && !error && folders.length === 0 && files.length === 0 && (
             <DriveEmptyState
               view={view}
               inSubfolder={!!folderId}
