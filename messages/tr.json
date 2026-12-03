@@ -38,6 +38,9 @@
       "cancelled": "İptal edildi",
       "retry": "Yeniden dene",
       "retryAria": "{name} yüklemesini yeniden dene",
+      "cancelNamed": "{name} yüklemesini iptal et",
+      "overall": "Toplam yükleme ilerlemesi",
+      "fileProgress": "{name} ilerlemesi",
       "close": "Kapat"
     },
     "nav": {
@@ -274,6 +277,10 @@
     "newChat": "Yeni sohbet",
     "send": "Gönder",
     "stop": "Durdur",
+    "inputLabel": "Claude'a mesaj",
+    "messagesLabel": "Sohbet geçmişi",
+    "applyNamed": "{name} önerisini uygula",
+    "rejectNamed": "{name} önerisini reddet",
     "thinking": "Claude düşünüyor…",
     "placeholder": "Claude'a sor… (Enter gönderir, Shift+Enter yeni satır)",
     "intro": "Dosyalarında arama yapabilir, belgelerini okuyup özetleyebilir ve metin dosyaları için düzenleme önerebilirim. Değişiklikleri sen onaylamadan hiçbir dosyaya yazmam; her uygulama yeni sürüm olarak kaydedilir.",
