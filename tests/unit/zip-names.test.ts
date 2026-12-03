@@ -31,18 +31,18 @@ describe("sanitizeZipSegment", () => {
   it("boş, '.', '..' ve yalnız kontrol/nokta/boşluk adlarını reddeder", () => {
     for (const bad of ["", ".", "..", "...", "   ", "\u0000\u0001", " . "]) expect(sanitizeZipSegment(bad)).toBeNull();
   });
-  it("uzun adı 200 karaktere kısaltır ve uzantıyı korur", () => {
+  it("uzun adı 191 karaktere kısaltır ve uzantıyı korur", () => {
     const out = sanitizeZipSegment("a".repeat(500) + ".pdf")!;
-    expect(out.length).toBe(200);
+    expect(out.length).toBe(191);
     expect(out.endsWith(".pdf")).toBe(true);
   });
   it("uzantısız uzun adı kısaltır; çok uzun 'uzantıyı' uzantı saymaz", () => {
-    expect(sanitizeZipSegment("b".repeat(300))!.length).toBe(200);
-    expect(sanitizeZipSegment("x." + "y".repeat(300))!.length).toBeLessThanOrEqual(200);
+    expect(sanitizeZipSegment("b".repeat(300))!.length).toBe(191);
+    expect(sanitizeZipSegment("x." + "y".repeat(300))!.length).toBeLessThanOrEqual(191);
   });
   it("kısaltmada vekil çiftini bölmez", () => {
-    const out = sanitizeZipSegment("a".repeat(199) + "😀😀")!;
-    expect(out.length).toBeLessThanOrEqual(200);
+    const out = sanitizeZipSegment("a".repeat(190) + "😀😀")!;
+    expect(out.length).toBeLessThanOrEqual(191);
     expect(out).not.toMatch(/[\ud800-\udbff]$/);
   });
   it("sonuç her zaman validFileName'den geçer", () => {

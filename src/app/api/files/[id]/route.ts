@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -95,7 +96,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().min(1).max(NAME_MAX_LEN).optional(),
   folderId: z.string().nullable().optional(),
 });
 

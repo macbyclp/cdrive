@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { createWriteStream, promises as fs } from "fs";
 import path from "path";
@@ -25,7 +26,7 @@ const schema = z.object({
   folderIds: z.array(z.string()).optional(),
   /** ZIP'in kaydedileceği klasör (boşsa ana klasör). */
   folderId: z.string().nullable().optional(),
-  name: z.string().max(200).optional(),
+  name: z.string().max(NAME_MAX_LEN).optional(),
 });
 
 /** Seçili öğeleri sürücüde yeni bir .zip dosyası olarak saklar (kullanıcının kendi kotasına sayılır). */
