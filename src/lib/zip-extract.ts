@@ -144,6 +144,7 @@ export async function extractZipToFolder(opts: {
     const name = rawName === undefined ? null : sanitizeZipSegment(rawName);
     if (!name || name.startsWith(".")) {
       skipped++;
+      if (errors.length < 10) errors.push(`${fullPath}: ${name ? "Nokta ile başlayan (gizli) dosya atlandı" : "Geçersiz dosya adı, atlandı"}`);
       return;
     }
     const segments = splitSafeSegments(rawParts.join("/"));
