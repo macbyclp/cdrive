@@ -59,7 +59,6 @@ const TABS: ("ALL" | OrderRow["status"])[] = ["ALL", "PENDING", "APPROVED", "IN_
  * ekrandan açıldığına bakmaksızın kişiye bağlıdır, bkz. OrderDetailDialog.
  */
 export default function OrdersScreen({ mode }: { mode: "sales" | "accounting" | "production" }) {
-  const toast = useToast();
   return (
     <Suspense fallback={null}>
       <OrdersScreenInner mode={mode} />
@@ -68,6 +67,7 @@ export default function OrdersScreen({ mode }: { mode: "sales" | "accounting" | 
 }
 
 function OrdersScreenInner({ mode }: { mode: "sales" | "accounting" | "production" }) {
+  const toast = useToast();
   const { user, refresh: refreshMe } = useMe();
   const router = useRouter();
   const searchParams = useSearchParams();
