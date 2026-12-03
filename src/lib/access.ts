@@ -55,7 +55,10 @@ export async function canAccessFolder(user: User, folderId: string | null, need:
  */
 export async function canMoveTo(user: User, srcOwnerId: string, destFolderId: string | null): Promise<boolean> {
   if (user.role === "ADMIN") return true;
-  if (destFolderId === null) return user.id === srcOwnerId;
+  // Sahip kendi öğesini her yere taşıyabilir (hedefte EDIT kontrolü rotada ayrıca yapılır).
+  if (user.id === srcOwnerId) return true;
+  // Sahip olmayan (EDIT alıcısı, departman yöneticisi): köke taşıyamaz, yalnız aynı sahibin klasörlerine.
+  if (destFolderId === null) return false;
   const dest = await prisma.folder.findUnique({ where: { id: destFolderId }, select: { ownerId: true } });
   return !!dest && dest.ownerId === srcOwnerId;
 }
