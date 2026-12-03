@@ -18,9 +18,10 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser();
     const body = schema.parse(await req.json());
-    // Not: bağlantı oluşturmak için şimdilik yalnızca VIEW yetkisi yeterli (ürün kararı bekliyor).
-    const ok = await canAccessFile(user, body.fileId, "VIEW");
-    if (!ok) return NextResponse.json({ error: "Bu dosyaya erişiminiz yok" }, { status: 403 });
+    // Herkese açık bağlantı dosyayı kuruluş dışına açar: yalnız sahip, EDIT yetkilisi ve ADMIN oluşturabilir
+    // (salt-okunur paylaşılan kullanıcı dosyayı internete açamaz — ürün kararı 2026-12-03).
+    const ok = await canAccessFile(user, body.fileId, "EDIT");
+    if (!ok) return NextResponse.json({ error: "Bağlantı oluşturmak için bu dosyada düzenleme yetkiniz olmalı" }, { status: 403 });
 
     const token = randomBytes(24).toString("base64url");
     const link = await prisma.shareLink.create({
