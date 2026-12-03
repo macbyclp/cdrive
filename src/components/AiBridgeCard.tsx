@@ -83,6 +83,10 @@ export default function AiBridgeCard() {
   const dl = `New-Item -ItemType Directory -Force "$HOME\\cdrive-mcp" | Out-Null; Invoke-WebRequest "${origin}/cdrive-mcp/server.mjs" -OutFile "$HOME\\cdrive-mcp\\server.mjs"`;
   const claudeCmd = `claude mcp add cdrive --scope user -e CDRIVE_URL=${origin} -e CDRIVE_TOKEN=${tok} -- node "$HOME\\cdrive-mcp\\server.mjs"`;
   const codexCmd = `codex mcp add cdrive --env CDRIVE_URL=${origin} --env CDRIVE_TOKEN=${tok} -- node "$HOME\\cdrive-mcp\\server.mjs"`;
+  const syncDl = `New-Item -ItemType Directory -Force "$HOME\\cdrive-sync" | Out-Null; foreach ($f in 'cdrive-sync.mjs','lib.mjs') { Invoke-WebRequest "${origin}/cdrive-sync/$f" -OutFile "$HOME\\cdrive-sync\\$f" }`;
+  const syncEnv = `$env:CDRIVE_URL = "${origin}"; $env:CDRIVE_TOKEN = "${tok}"`;
+  const syncLink = `cd "$HOME\\cdrive-sync"; node cdrive-sync.mjs link "$HOME\\Desktop\\rapor.xlsx"`;
+  const syncWatch = `node cdrive-sync.mjs watch`;
 
   return (
     <div className="card space-y-4 p-5">
@@ -148,6 +152,30 @@ export default function AiBridgeCard() {
           </button>
         </div>
       )}
+
+      <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: "var(--border)" }}>
+        <div>
+          <h3 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+            Masaüstü eşitleme
+          </h3>
+          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Bilgisayarındaki bir dosyayı Cdrive&apos;a bağla; dosyayı her kaydedişinde Cdrive&apos;da yeni sürüm olarak güncellenir (tek yönlü: bilgisayar → Cdrive,
+            sürümler geri yüklenebilir). Dosya Cdrive&apos;da başka biri tarafından değiştirilmişse üzerine yazılmaz; yerel içerik &ldquo;çakışma&rdquo; kopyası olarak
+            yüklenir. Node.js 18+ gerekli; yukarıdaki gibi bir erişim anahtarı kullanır.{" "}
+            <a className="underline" href={withBasePath("/cdrive-sync/cdrive-sync.mjs")} download>
+              cdrive-sync.mjs
+            </a>
+          </p>
+        </div>
+        <CodeBlock label="1) Dosyaları indir (PowerShell)" text={syncDl} />
+        <CodeBlock label="2) Bağlantı bilgisi (bu oturum için)" text={syncEnv} />
+        <CodeBlock label="3) Dosyayı bağla" text={syncLink} />
+        <CodeBlock label="4) Değişiklikleri izle" text={syncWatch} />
+        <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          İpucu: bilgisayar açılınca otomatik başlasın istersen Windows&apos;ta Başlangıç klasörüne (Win+R → shell:startup) bir kısayol koy veya Görev Zamanlayıcı&apos;da
+          &ldquo;oturum açıldığında&rdquo; çalışacak bir görev oluştur; CDRIVE_URL ve CDRIVE_TOKEN&apos;ı kullanıcı ortam değişkeni olarak kaydet.
+        </p>
+      </div>
 
       {tokens.length > 0 && (
         <div className="space-y-2">

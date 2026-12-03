@@ -244,7 +244,7 @@ export async function writeChunk(user: User, id: string, index: number, body: Re
 }
 
 export type CompleteResult =
-  | { kind: "file"; id: string; name: string; size: number; versioned: boolean }
+  | { kind: "file"; id: string; name: string; size: number; versioned: boolean; versionId: string | null }
   | { kind: "zip"; partPath: string; session: UploadSession };
 
 /**
@@ -290,17 +290,20 @@ export async function completeSession(user: User, id: string, agentLabel?: strin
     moved = true;
     let fileId: string;
     let versioned = false;
+    let versionId: string | null = null;
     try {
       if (existing) {
-        const { file } = await saveNewFileVersionFromKey(existing, { storageKey, size, searchText }, user.id, {
+        const { file, version } = await saveNewFileVersionFromKey(existing, { storageKey, size, searchText }, user.id, {
           mimeType: s.mimeType,
           auditDetailPrefix: agentLabel ? `${agentLabel} — ` : undefined,
         });
         fileId = file.id;
+        versionId = version.id;
         versioned = true;
       } else {
         const file = await createFileFromKey({ name: s.name, mimeType: s.mimeType, folderId: s.folderId, ownerId: user.id, storageKey, size, searchText });
         fileId = file.id;
+        versionId = file.currentVersionId;
         await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: fileId, detail: agentLabel ? `${s.name} (${agentLabel})` : s.name });
       }
     } finally {
@@ -310,7 +313,7 @@ export async function completeSession(user: User, id: string, agentLabel?: strin
       locks.delete(id);
     }
     await notifyIfQuotaWarning(user.id);
-    return { kind: "file", id: fileId, name: s.name, size: s.size, versioned };
+    return { kind: "file", id: fileId, name: s.name, size: s.size, versioned, versionId };
   } catch (err) {
     // Geçici dosya taşınmadan önceki hatada (yetki/politika) oturum yeniden denenebilsin diye bayrak kaldırılır.
     if (!moved) await clearCompleting(id);

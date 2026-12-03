@@ -70,21 +70,71 @@ export async function agentUpload(opts: {
   });
 
   let fileId: string;
+  let versionId: string | null;
   let versioned = false;
   if (existing) {
     if (!(await canAccessFile(user, existing.id, "EDIT"))) throw new AgentUploadError("Aynı adlı dosyayı değiştirme izniniz yok", 403);
-    const { file } = await saveNewFileVersion(existing, buffer, user.id, { mimeType: opts.mimeType || existing.mimeType });
+    const { file, version } = await saveNewFileVersion(existing, buffer, user.id, { mimeType: opts.mimeType || existing.mimeType });
     fileId = file.id;
+    versionId = version.id;
     versioned = true;
   } else {
     await assertQuota(user, size);
     const searchText = await extractSearchText(buffer, opts.mimeType);
     const file = await createFileFromBuffer({ name, mimeType: opts.mimeType, folderId, ownerId: user.id, buffer, searchText });
     fileId = file.id;
+    versionId = file.currentVersionId;
     await notifyIfQuotaWarning(user.id);
   }
 
   await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: fileId, detail: `${name} (${agent})` });
   await notifyAgentUpload({ userId: user.id, agent, name, versioned, folderId });
-  return { id: fileId, name, size: buffer.byteLength, versioned, folderId };
+  return { id: fileId, name, size: buffer.byteLength, versioned, folderId, versionId };
+}
+
+/** Hata gövdesine ek alan (ör. 409'da currentVersionId) taşıyabilen ajan hatası. */
+export class AgentVersionConflict extends AgentUploadError {
+  currentVersionId: string | null;
+  constructor(currentVersionId: string | null) {
+    super("Dosya Cdrive'da başka biri tarafından değiştirilmiş", 409);
+    this.currentVersionId = currentVersionId;
+  }
+}
+
+/**
+ * Var olan bir dosyanın YENİ SÜRÜMÜNÜ yükler (masaüstü eşitleme). Dosya adı değişmez.
+ * Yetki: EDIT. Görme yetkisi bile yoksa dosyanın varlığı sızmasın diye 404; yalnız görüntüleme yetkisi → 403.
+ * expectedVersionId verilmişse ve dosyanın güncel sürümüyle uyuşmuyorsa AgentVersionConflict (409) — üzerine yazılmaz.
+ * Bildirim (AI_UPLOAD) gönderilmez: her kaydetmede bildirim yağmuru olmasın; denetim kaydı saveNewFileVersion'da yazılır.
+ */
+export async function agentUploadVersion(opts: {
+  user: User;
+  agent: string;
+  fileId: string;
+  mimeType: string;
+  buffer: Buffer;
+  expectedVersionId: string | null;
+}) {
+  const { user, agent, fileId, buffer, expectedVersionId } = opts;
+  const existing = await prisma.file.findUnique({ where: { id: fileId } });
+  if (!existing || existing.deletedAt || !(await canAccessFile(user, fileId, "VIEW"))) throw new AgentUploadError("Dosya bulunamadı", 404);
+  if (!(await canAccessFile(user, fileId, "EDIT"))) throw new AgentUploadError("Bu dosyayı değiştirme izniniz yok", 403);
+  if (buffer.byteLength === 0) throw new AgentUploadError("Dosya boş");
+  if (buffer.byteLength > MAX_AGENT_UPLOAD_BYTES) throw new AgentUploadError("Dosya çok büyük", 413);
+  if (expectedVersionId && existing.currentVersionId !== expectedVersionId) throw new AgentVersionConflict(existing.currentVersionId);
+  await assertFilePolicy(existing.name, BigInt(buffer.byteLength));
+
+  try {
+    const { file, version } = await saveNewFileVersion(existing, buffer, user.id, {
+      mimeType: opts.mimeType || existing.mimeType,
+      auditDetailPrefix: `${agent} (eşitleme) — `,
+      expectedVersionId,
+    });
+    return { id: file.id, name: file.name, versionId: version.id, size: buffer.byteLength, updatedAt: file.updatedAt };
+  } catch (e) {
+    // Kontrol ile yazma arasındaki yarış: işlem içindeki 409'u da aynı biçimde döndür.
+    const err = e as { status?: number; currentVersionId?: string | null };
+    if (err.status === 409) throw new AgentVersionConflict(err.currentVersionId ?? null);
+    throw e;
+  }
 }
