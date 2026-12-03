@@ -20,7 +20,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const result = await completeSession(user, id, agent);
     if (result.kind !== "file") return NextResponse.json({ error: "Beklenmeyen yükleme türü" }, { status: 400 });
     await notifyAgentUpload({ userId: user.id, agent, name: result.name, versioned: result.versioned, folderId: session.folderId });
-    return NextResponse.json({ id: result.id, name: result.name, size: result.size, versioned: result.versioned, folderId: session.folderId });
+    return NextResponse.json({ id: result.id, name: result.name, size: result.size, versioned: result.versioned, folderId: session.folderId, versionId: result.versionId });
   } catch (err) {
     if (err instanceof UploadError) return NextResponse.json({ error: err.message }, { status: err.status });
     return errorResponse(err);
