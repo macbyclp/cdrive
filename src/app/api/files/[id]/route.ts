@@ -106,6 +106,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const ok = await canAccessFile(user, id, "EDIT");
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
+    const existing = await prisma.file.findUnique({ where: { id }, select: { deletedAt: true } });
+    if (!existing || existing.deletedAt) return NextResponse.json({ error: "Dosya bulunamadı" }, { status: 404 });
+
     const body = patchSchema.parse(await req.json());
     if (body.folderId !== undefined && body.folderId !== null) {
       const destOk = await canAccessFolder(user, body.folderId, "EDIT");
