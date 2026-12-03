@@ -14,6 +14,7 @@ import { logAudit } from "@/lib/audit";
 import { errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { freeDiskBytes, moveIntoStorage, uploadsDir } from "@/lib/storage";
 import { validFileName } from "@/lib/agent-upload";
+import { firstFreeName } from "@/lib/file-names";
 import { PackError, buildArchive, collectSelection } from "@/lib/zip-pack";
 
 export const dynamic = "force-dynamic";
@@ -44,10 +45,10 @@ export async function POST(req: Request) {
     // Ad: istenen ya da etiket + .zip; aynı klasörde çakışırsa " (2)", " (3)"…
     let base = (body.name ?? "").trim().replace(/\.zip$/i, "") || label;
     if (!validFileName(`${base}.zip`)) base = "Cdrive-arsiv";
-    let name = `${base}.zip`;
-    for (let n = 2; await prisma.file.findFirst({ where: { folderId, name, deletedAt: null, ...(folderId === null ? { ownerId: user.id } : {}) } }); n++) {
-      name = `${base} (${n}).zip`;
-    }
+    const name = await firstFreeName(
+      `${base}.zip`,
+      async (candidate) => !!(await prisma.file.findFirst({ where: { folderId, name: candidate, deletedAt: null, ...(folderId === null ? { ownerId: user.id } : {}) } })),
+    );
     await assertFilePolicy(name, BigInt(totalBytes)); // üst sınır tahmini: sıkıştırılmış boyut ≤ ham boyut
 
     const tmp = path.join(await uploadsDir(), `${randomUUID()}.zip`);
