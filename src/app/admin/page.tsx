@@ -1133,8 +1133,8 @@ function ClaudeCard() {
       .catch(() => setError("Claude ayarları yüklenemedi"));
     fetch(withBasePath("/api/admin/claude/usage"))
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setUsage(d))
-      .catch(() => {});
+      .then((d) => (d ? setUsage(d) : setError("Claude kullanım verisi yüklenemedi")))
+      .catch(() => setError("Claude kullanım verisi yüklenemedi"));
   }, []);
 
   async function patch(body: { enabled?: boolean; roles?: string[] }) {

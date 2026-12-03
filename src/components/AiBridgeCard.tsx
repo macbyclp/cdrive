@@ -45,8 +45,8 @@ export default function AiBridgeCard() {
   function load() {
     fetch(withBasePath("/api/account/tokens"))
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setTokens(d.tokens))
-      .catch(() => {});
+      .then((d) => (d ? setTokens(d.tokens) : setError("Anahtar listesi yüklenemedi")))
+      .catch(() => setError("Anahtar listesi yüklenemedi"));
   }
   useEffect(load, []);
 
