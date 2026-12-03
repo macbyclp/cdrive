@@ -33,6 +33,19 @@ export function validFileName(name: string): boolean {
   return true;
 }
 
+/** Kullanıcıya "AI_UPLOAD" bildirimi: tek istekli ve parçalı ajan yüklemeleri aynı metni kullanır. */
+export async function notifyAgentUpload(opts: { userId: string; agent: string; name: string; versioned: boolean; folderId: string | null }) {
+  const { userId, agent, name, versioned, folderId } = opts;
+  await notifyUser({
+    userId,
+    type: "AI_UPLOAD",
+    message: versioned ? `${agent} "${name}" dosyasının yeni sürümünü yükledi` : `${agent} sürücünüze "${name}" yükledi`,
+    // Tıklayınca dosyanın bulunduğu klasör açılır (kökteyse sürücü ana sayfası).
+    targetType: folderId ? "folder" : "drive_root",
+    targetId: folderId,
+  });
+}
+
 export async function agentUpload(opts: {
   user: User;
   agent: string;
@@ -72,13 +85,6 @@ export async function agentUpload(opts: {
   }
 
   await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: fileId, detail: `${name} (${agent})` });
-  await notifyUser({
-    userId: user.id,
-    type: "AI_UPLOAD",
-    message: versioned ? `${agent} "${name}" dosyasının yeni sürümünü yükledi` : `${agent} sürücünüze "${name}" yükledi`,
-    // Tıklayınca dosyanın bulunduğu klasör açılır (kökteyse sürücü ana sayfası).
-    targetType: folderId ? "folder" : "drive_root",
-    targetId: folderId,
-  });
+  await notifyAgentUpload({ userId: user.id, agent, name, versioned, folderId });
   return { id: fileId, name, size: buffer.byteLength, versioned, folderId };
 }
