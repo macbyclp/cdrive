@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { shareLinkStatus, type ShareLinkGate } from "@/lib/share";
+import { shareLinkStatus, isRangeContinuation, type ShareLinkGate } from "@/lib/share";
 
 /**
  * Paylaşım bağlantısı kapısı. Bu, uygulamanın oturum gerektirmeyen TEK yüzeyi —
@@ -84,5 +84,18 @@ describe("shareLinkStatus — sınır durumları", () => {
     // 0 falsy olduğu için kontrol atlanıyor — "limit yok" anlamına geliyor.
     // Bu davranış bilinçli: limit koymak isteyen en az 1 girer.
     expect(shareLinkStatus(link({ maxDownloads: 0, downloadCount: 99 }), SIMDI).ok).toBe(true);
+  });
+});
+
+describe("isRangeContinuation", () => {
+  it("yalnız başlangıcı > 0 olan tek aralık devam sayılır", () => {
+    expect(isRangeContinuation("bytes=100-")).toBe(true);
+    expect(isRangeContinuation("bytes=5-9")).toBe(true);
+    expect(isRangeContinuation(" bytes=1- ")).toBe(true);
+  });
+  it("baştan başlayan / belirsiz biçimler devam sayılmaz", () => {
+    for (const h of [null, undefined, "", "bytes=0-", "bytes=00-", "bytes=0-9", "Bytes=0-", "bytes=1-2,3-4", "bytes=-500", "bytes=-", "items=5-"]) {
+      expect(isRangeContinuation(h), String(h)).toBe(false);
+    }
   });
 });

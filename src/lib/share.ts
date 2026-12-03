@@ -45,6 +45,17 @@ export function verifyShareProof(linkId: string, value: string | null | undefine
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
+/**
+ * Range başlığı gerçekten bir "devam" (başlangıç baytı > 0, tek aralık) mı? `bytes=0-`, `bytes=00-`, `Bytes=0-`,
+ * çoklu aralık (`bytes=1-2,3-4` -> sunucu tam içerik döner) ve sonek (`bytes=-99999999` -> tam içerik) devam
+ * SAYILMAZ: bunlar tam indirmeyle aynıdır ve sayaca yazılmalıdır (geçerli kanıt çerezi olsa bile).
+ */
+export function isRangeContinuation(rangeHeader: string | null | undefined): boolean {
+  if (!rangeHeader) return false;
+  const m = /^\s*bytes=(\d+)-(\d*)\s*$/i.exec(rangeHeader);
+  return !!m && Number(m[1]) > 0;
+}
+
 export function readCookie(header: string | null, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {
