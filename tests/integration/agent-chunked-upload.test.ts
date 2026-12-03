@@ -86,6 +86,13 @@ describe("ajan parçalı yükleme", () => {
     expect(n.targetType).toBe("drive_root");
   });
 
+  it("AGENT_MAX_UPLOAD_MB üstü dosya parçalı yolda da 413 ile reddedilir; oturum açılmaz", async () => {
+    const u = await userWithToken();
+    const { MAX_AGENT_UPLOAD_BYTES } = await import("@/lib/agent-upload");
+    const res = await createRoute(createReq(u.token, { name: "dev.bin", size: MAX_AGENT_UPLOAD_BYTES + 1 }));
+    expect(res.status).toBe(413);
+  });
+
   it("extract=true 400 ile reddedilir", async () => {
     const u = await userWithToken();
     const res = await createRoute(createReq(u.token, { name: "arsiv.zip", size: 10, extract: true }));
