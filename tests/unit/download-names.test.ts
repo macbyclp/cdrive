@@ -55,3 +55,13 @@ describe("fileNameFromDisposition", () => {
     expect(fileNameFromDisposition(null)).toBeNull();
   });
 });
+
+describe("dedupeZipPath (sınırlı deneme)", () => {
+  it("1000 çakışmadan sonra kısa rastgele sonek kullanır ve sonlanır", () => {
+    const used = new Set<string>(["d/a.txt"]);
+    for (let n = 2; n <= 1000; n++) used.add(`d/a (${n}).txt`);
+    const r = dedupeZipPath("d/a.txt", used);
+    expect(r).toMatch(/^d\/a \([0-9a-f]{8}\)\.txt$/);
+    expect(used.has(r.toLowerCase())).toBe(true);
+  });
+});

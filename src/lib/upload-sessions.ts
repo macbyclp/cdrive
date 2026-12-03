@@ -24,6 +24,10 @@ import { validFileName } from "@/lib/agent-upload";
 export const CHUNK_SIZE = 8 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_GB) > 0 ? Number(process.env.MAX_UPLOAD_GB) : 20) * 1024 * 1024 * 1024;
 const MAX_ACTIVE_PER_USER = 6;
+/** Bir kullanıcının tüm açık oturumlarında henüz gelmemiş toplam bayt sınırı (env: MAX_PENDING_UPLOAD_GB, varsayılan 40). */
+function maxPendingBytes(): number {
+  return (Number(process.env.MAX_PENDING_UPLOAD_GB) > 0 ? Number(process.env.MAX_PENDING_UPLOAD_GB) : 40) * 1024 * 1024 * 1024;
+}
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const SEARCH_TEXT_MAX_BYTES = 25 * 1024 * 1024; // bundan büyük dosyadan metin çıkarılmaz (video/arşiv/büyük PDF)
 const DISK_HEADROOM = 512 * 1024 * 1024;
@@ -49,6 +53,8 @@ export type UploadSession = {
   extract: boolean;
   received: number[];
   createdAt: number;
+  /** true: tamamlama başladı (çifte tamamlamaya ve geç gelen parçaya karşı kilit). Çıkarma oturumlarında finishExtract'a kadar kalır. */
+  completing?: boolean;
 };
 
 const ID_RE = /^[0-9a-f-]{36}$/;
@@ -112,15 +118,23 @@ async function sweepStale() {
   }
 }
 
-async function activeCount(userId: string): Promise<number> {
+/** Diskteki tüm açık oturumlar (.uploads/*.json). */
+async function listSessions(): Promise<UploadSession[]> {
   const dir = await uploadsDir();
-  let n = 0;
+  const out: UploadSession[] = [];
   for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
     if (!f.endsWith(".json")) continue;
     const s = await readSession(f.slice(0, -5));
-    if (s?.userId === userId) n++;
+    if (s) out.push(s);
   }
-  return n;
+  return out;
+}
+
+/** Oturumda henüz gelmemiş (diskte rezerve edilmesi gereken) bayt sayısı. */
+function remainingBytes(s: UploadSession): number {
+  let got = 0;
+  for (const i of new Set(s.received)) if (Number.isInteger(i) && i >= 0 && i < s.chunkCount) got += expectedChunkLength(s, i);
+  return Math.max(0, s.size - got);
 }
 
 export async function createSession(
@@ -141,13 +155,21 @@ export async function createSession(
     await assertFilePolicy(name, BigInt(size)); // yasaklı uzantı / yönetici dosya boyutu sınırı — baştan reddet
     await assertQuota(user, BigInt(size)); //       kota — GB'larca veri yüklendikten sonra değil, baştan reddet
   }
-  const free = await freeDiskBytes();
-  if (free !== null && free < size + DISK_HEADROOM) throw new UploadError("Sunucuda yeterli disk alanı yok", 507);
-
   await sweepStale();
-  if ((await activeCount(user.id)) >= MAX_ACTIVE_PER_USER) {
+  const active = await listSessions();
+  const mine = active.filter((x) => x.userId === user.id);
+  if (mine.length >= MAX_ACTIVE_PER_USER) {
     throw new UploadError("Çok fazla yarım kalmış yükleme var; önce bitenleri bekleyin", 429);
   }
+  // Kullanıcı başına bekleyen toplam bayt sınırı: yarım kalmış oturumlar diski sonsuza kadar rezerve edemesin.
+  const pendingMine = mine.reduce((a, x) => a + remainingBytes(x), 0);
+  if (pendingMine + size > maxPendingBytes()) {
+    throw new UploadError(`Bekleyen yüklemeleriniz çok büyük (en fazla ${Math.round(maxPendingBytes() / 1024 ** 3)} GB); önce bitenleri bekleyin veya iptal edin`, 429);
+  }
+  // Disk: diğer açık oturumların henüz gelmemiş baytları da rezerve sayılır (eşzamanlı oturumlar diski birlikte aşamasın).
+  const reservedByOthers = active.reduce((a, x) => a + remainingBytes(x), 0);
+  const free = await freeDiskBytes();
+  if (free !== null && free < size + reservedByOthers + DISK_HEADROOM) throw new UploadError("Sunucuda yeterli disk alanı yok", 507);
 
   const id = randomUUID();
   const { meta, part } = await paths(id);
@@ -185,6 +207,7 @@ function expectedChunkLength(s: UploadSession, index: number): number {
 /** Bir parçayı akıştan okuyup diskteki geçici dosyaya doğru ofsete yazar. Aynı parça tekrar gönderilebilir (yeniden deneme). */
 export async function writeChunk(user: User, id: string, index: number, body: ReadableStream<Uint8Array> | null): Promise<UploadSession> {
   const s = await loadOwned(id, user.id);
+  if (s.completing) throw new UploadError("Yükleme tamamlanıyor; parça kabul edilmiyor", 409);
   if (!Number.isInteger(index) || index < 0 || index >= s.chunkCount) throw new UploadError("Geçersiz parça numarası");
   if (!body) throw new UploadError("Parça gövdesi boş");
   const expected = expectedChunkLength(s, index);
@@ -211,6 +234,8 @@ export async function writeChunk(user: User, id: string, index: number, body: Re
 
   return withLock(id, async () => {
     const fresh = (await readSession(id)) ?? s;
+    // Parça yazılırken tamamlama başlamış olabilir: meta'ya işlenmez.
+    if (fresh.completing) throw new UploadError("Yükleme tamamlanıyor; parça kabul edilmiyor", 409);
     if (!fresh.received.includes(index)) fresh.received = [...fresh.received, index].sort((a, b) => a - b);
     const { meta } = await paths(id);
     await fs.writeFile(meta, JSON.stringify(fresh));
@@ -219,7 +244,7 @@ export async function writeChunk(user: User, id: string, index: number, body: Re
 }
 
 export type CompleteResult =
-  | { kind: "file"; id: string; name: string; size: number; versioned: boolean }
+  | { kind: "file"; id: string; name: string; size: number; versioned: boolean; versionId: string | null }
   | { kind: "zip"; partPath: string; session: UploadSession };
 
 /**
@@ -227,51 +252,83 @@ export type CompleteResult =
  * (çağıran içeriği çıkarır ve `removeSession` ile geçici dosyayı siler — bkz. finishExtract).
  */
 export async function completeSession(user: User, id: string, agentLabel?: string): Promise<CompleteResult> {
-  const s = await loadOwned(id, user.id);
-  const missing = s.chunkCount - s.received.length;
-  if (missing > 0) throw new UploadError(`${missing} parça eksik; yükleme tamamlanamadı`, 409);
-  const { part } = await paths(id);
-  const st = await fs.stat(part).catch(() => null);
-  if (!st || st.size !== s.size) throw new UploadError("Yüklenen dosya boyutu beklenenle uyuşmuyor", 409);
-
-  if (s.folderId && !(await canAccessFolder(user, s.folderId, "EDIT"))) throw new UploadError("Bu klasöre yükleme izniniz yok", 403);
-
-  if (s.extract) return { kind: "zip", partPath: part, session: s };
-
-  const size = BigInt(s.size);
-  await assertFilePolicy(s.name, size);
-
-  // Küçükçe dosyalarda arama metni çıkar (belge/PDF); büyük/ikili dosyalarda (video, arşiv) atla.
-  let searchText: string | null = null;
-  if (s.size <= SEARCH_TEXT_MAX_BYTES) searchText = await extractSearchText(await fs.readFile(part), s.mimeType).catch(() => null);
-
-  // Kökte yalnızca kullanıcının KENDİ aynı adlı dosyası eşleşir (başkasının kök dosyasının üzerine yazılmaz).
-  const existing: PrismaFile | null = await prisma.file.findFirst({
-    where: { folderId: s.folderId, name: s.name, deletedAt: null, ...(s.folderId === null ? { ownerId: user.id } : {}) },
+  // Kontrol + `completing` bayrağı tek kilit altında atomik: eşzamanlı ikinci tamamlama 409 alır.
+  const s = await withLock(id, async () => {
+    const cur = await loadOwned(id, user.id);
+    if (cur.completing) throw new UploadError("Bu yükleme zaten tamamlanıyor", 409);
+    const missing = cur.chunkCount - cur.received.length;
+    if (missing > 0) throw new UploadError(`${missing} parça eksik; yükleme tamamlanamadı`, 409);
+    const { meta, part } = await paths(id);
+    const st = await fs.stat(part).catch(() => null);
+    if (!st || st.size !== cur.size) throw new UploadError("Yüklenen dosya boyutu beklenenle uyuşmuyor", 409);
+    cur.completing = true;
+    await fs.writeFile(meta, JSON.stringify(cur));
+    return cur;
   });
-  if (existing && !(await canAccessFile(user, existing.id, "EDIT"))) throw new UploadError("Aynı adlı dosyayı değiştirme izniniz yok", 403);
-
-  const storageKey = await moveIntoStorage(part);
-  let fileId: string;
-  let versioned = false;
+  const { part } = await paths(id);
+  let moved = false;
   try {
-    if (existing) {
-      const { file } = await saveNewFileVersionFromKey(existing, { storageKey, size, searchText }, user.id, { mimeType: s.mimeType });
-      fileId = file.id;
-      versioned = true;
-    } else {
-      const file = await createFileFromKey({ name: s.name, mimeType: s.mimeType, folderId: s.folderId, ownerId: user.id, storageKey, size, searchText });
-      fileId = file.id;
-      await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: fileId, detail: agentLabel ? `${s.name} (${agentLabel})` : s.name });
+    if (s.folderId && !(await canAccessFolder(user, s.folderId, "EDIT"))) throw new UploadError("Bu klasöre yükleme izniniz yok", 403);
+
+    // Çıkarma oturumunda bayrak finishExtract'a (oturumun silinmesine) kadar kalır.
+    if (s.extract) return { kind: "zip", partPath: part, session: s };
+
+    const size = BigInt(s.size);
+    await assertFilePolicy(s.name, size);
+
+    // Küçükçe dosyalarda arama metni çıkar (belge/PDF); büyük/ikili dosyalarda (video, arşiv) atla.
+    let searchText: string | null = null;
+    if (s.size <= SEARCH_TEXT_MAX_BYTES) searchText = await extractSearchText(await fs.readFile(part), s.mimeType).catch(() => null);
+
+    // Kökte yalnızca kullanıcının KENDİ aynı adlı dosyası eşleşir (başkasının kök dosyasının üzerine yazılmaz).
+    const existing: PrismaFile | null = await prisma.file.findFirst({
+      where: { folderId: s.folderId, name: s.name, deletedAt: null, ...(s.folderId === null ? { ownerId: user.id } : {}) },
+    });
+    if (existing && !(await canAccessFile(user, existing.id, "EDIT"))) throw new UploadError("Aynı adlı dosyayı değiştirme izniniz yok", 403);
+
+    const storageKey = await moveIntoStorage(part);
+    moved = true;
+    let fileId: string;
+    let versioned = false;
+    let versionId: string | null = null;
+    try {
+      if (existing) {
+        const { file, version } = await saveNewFileVersionFromKey(existing, { storageKey, size, searchText }, user.id, {
+          mimeType: s.mimeType,
+          auditDetailPrefix: agentLabel ? `${agentLabel} — ` : undefined,
+        });
+        fileId = file.id;
+        versionId = version.id;
+        versioned = true;
+      } else {
+        const file = await createFileFromKey({ name: s.name, mimeType: s.mimeType, folderId: s.folderId, ownerId: user.id, storageKey, size, searchText });
+        fileId = file.id;
+        versionId = file.currentVersionId;
+        await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: fileId, detail: agentLabel ? `${s.name} (${agentLabel})` : s.name });
+      }
+    } finally {
+      // createFileFromKey/saveNewFileVersionFromKey hatada depolamadaki dosyayı kendisi siler; meta dosyası burada kalkar.
+      const { meta } = await paths(id);
+      await fs.rm(meta, { force: true });
+      locks.delete(id);
     }
-  } finally {
-    // createFileFromKey/saveNewFileVersionFromKey hatada depolamadaki dosyayı kendisi siler; meta dosyası burada kalkar.
-    const { meta } = await paths(id);
-    await fs.rm(meta, { force: true });
-    locks.delete(id);
+    await notifyIfQuotaWarning(user.id);
+    return { kind: "file", id: fileId, name: s.name, size: s.size, versioned, versionId };
+  } catch (err) {
+    // Geçici dosya taşınmadan önceki hatada (yetki/politika) oturum yeniden denenebilsin diye bayrak kaldırılır.
+    if (!moved) await clearCompleting(id);
+    throw err;
   }
-  await notifyIfQuotaWarning(user.id);
-  return { kind: "file", id: fileId, name: s.name, size: s.size, versioned };
+}
+
+async function clearCompleting(id: string) {
+  await withLock(id, async () => {
+    const cur = await readSession(id);
+    if (!cur) return;
+    cur.completing = false;
+    const { meta } = await paths(id);
+    await fs.writeFile(meta, JSON.stringify(cur));
+  }).catch(() => {});
 }
 
 /** Çıkarma bittikten (ya da başarısız olduktan) sonra oturumun geçici dosyalarını siler. */

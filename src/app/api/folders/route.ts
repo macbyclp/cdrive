@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -5,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { canAccessFolder } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
+import { validFileName } from "@/lib/agent-upload";
 
 async function breadcrumb(folderId: string | null) {
   const trail: { id: string; name: string }[] = [];
@@ -36,6 +38,9 @@ export async function GET(req: Request) {
     if (parentId) {
       const ok = await canAccessFolder(user, parentId, "VIEW");
       if (!ok) return NextResponse.json({ error: "Bu klasöre erişiminiz yok" }, { status: 403 });
+      // Çöp kutusundaki (ya da var olmayan) klasörün içeriği listelenmez.
+      const parentFolder = await prisma.folder.findUnique({ where: { id: parentId }, select: { deletedAt: true } });
+      if (!parentFolder || parentFolder.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
 
       const [folders, files] = await Promise.all([
         prisma.folder.findMany({
@@ -102,7 +107,7 @@ export async function GET(req: Request) {
   }
 }
 
-const createSchema = z.object({ name: z.string().min(1).max(255), parentId: z.string().nullable().optional() });
+const createSchema = z.object({ name: z.string().max(255).transform((s) => s.trim()).refine((n) => validFileName(n) && n.length <= NAME_MAX_LEN, "Geçersiz klasör adı (boş olamaz; / \\ ve kontrol karakterleri, \".\" ve \"..\" kullanılamaz; en çok 191 karakter)"), parentId: z.string().nullable().optional() });
 
 export async function POST(req: Request) {
   try {
@@ -116,6 +121,8 @@ export async function POST(req: Request) {
     }
 
     const parent = parentId ? await prisma.folder.findUnique({ where: { id: parentId } }) : null;
+    // Çöp kutusundaki / var olmayan klasörün içine yeni klasör açılmaz (görünmez "yetim" kayıt olurdu).
+    if (parentId && (!parent || parent.deletedAt)) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
 
     const folder = await prisma.folder.create({
       data: {

@@ -50,7 +50,9 @@ export async function POST(req: Request) {
     if (!ok) return NextResponse.json({ error: "Bu öğeyi paylaşma izniniz yok" }, { status: 403 });
 
     const targetUser = await prisma.user.findUnique({ where: { email: body.userEmail.toLowerCase() } });
-    if (!targetUser) return NextResponse.json({ error: "Kullanıcı bulunamadı" }, { status: 404 });
+    if (!targetUser || !targetUser.active) {
+      return NextResponse.json({ error: "Kullanıcı bulunamadı veya pasif" }, { status: 404 });
+    }
 
     const grant =
       body.targetType === "file"
@@ -111,15 +113,12 @@ export async function DELETE(req: Request) {
         : await canAccessFolder(user, body.targetId, "EDIT");
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
-    if (body.targetType === "file") {
-      await prisma.filePermission.delete({
-        where: { fileId_userId: { fileId: body.targetId, userId: body.userId } },
-      });
-    } else {
-      await prisma.folderPermission.delete({
-        where: { folderId_userId: { folderId: body.targetId, userId: body.userId } },
-      });
-    }
+    // deleteMany: olmayan izin için P2025 (500) yerine 404 dönebilmek için.
+    const { count } =
+      body.targetType === "file"
+        ? await prisma.filePermission.deleteMany({ where: { fileId: body.targetId, userId: body.userId } })
+        : await prisma.folderPermission.deleteMany({ where: { folderId: body.targetId, userId: body.userId } });
+    if (count === 0) return NextResponse.json({ error: "İzin bulunamadı" }, { status: 404 });
     await logAudit({ userId: user.id, action: "PERMISSION_REVOKE", targetType: body.targetType, targetId: body.targetId });
     return NextResponse.json({ ok: true });
   } catch (err) {

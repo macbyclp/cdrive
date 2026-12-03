@@ -1,5 +1,8 @@
 import { describe, it, expect, afterEach, afterAll, vi } from "vitest";
 import { rmSync } from "fs";
+import { writeFile } from "fs/promises";
+import path from "path";
+import { randomBytes } from "crypto";
 import AdmZip from "adm-zip";
 import { prisma } from "@/lib/prisma";
 import { createFileFromBuffer } from "@/lib/file-versions";
@@ -87,38 +90,28 @@ describe("kök dizinde aynı adlı yükleme başkasının dosyasını ezmez", ()
   });
 });
 
-describe("ZIP yükleme başkasının klasörüne yazmaz", () => {
+describe("ZIP çıkarma başkasının klasörüne yazmaz", () => {
+  // Eski bellek içi /api/files/zip-upload kaldırıldı; aynı güvenlik kuralı akışlı çıkarma yolunda (extractZipToFolder) doğrulanır.
+  // Zip bombası durumu tests/integration/large-upload-zip.test.ts içinde test ediliyor.
   it("ZIP içindeki klasör adı başkasının kök klasörüyle eşleşirse o klasör KULLANILMAZ", async () => {
     const a = await user();
     const b = await user();
     const victimFolder = await createTestFolder({ ownerId: a.id, name: `paylasilmayan-${a.id.slice(-6)}` });
     const zip = new AdmZip();
     zip.addFile(`${victimFolder.name}/sizinti.txt`, Buffer.from("icerik"));
-    asUser(b);
-    const { POST } = await import("@/app/api/files/zip-upload/route");
-    const form = new FormData();
-    form.set("file", new File([new Uint8Array(zip.toBuffer())], "a.zip", { type: "application/zip" }));
-    const res = await POST(new Request("http://x/api/files/zip-upload", { method: "POST", body: form }));
-    expect(res.status).toBe(200);
+    const { uploadsDir } = await import("@/lib/storage");
+    const zipPath = path.join(await uploadsDir(), `kurban-${randomBytes(4).toString("hex")}.zip`);
+    await writeFile(zipPath, zip.toBuffer());
+    const { extractZipToFolder } = await import("@/lib/zip-extract");
+    const bUser = await prisma.user.findUniqueOrThrow({ where: { id: b.id } });
+    const r = await extractZipToFolder({ user: bUser, zipPath, zipName: "a.zip", rootFolderId: null });
+    expect(r.filesCreated).toBe(1);
     // A'nın klasörüne HİÇBİR dosya yazılmadı
     expect(await prisma.file.count({ where: { folderId: victimFolder.id } })).toBe(0);
     // dosya B'nin kendi (yeni) klasörüne gitti
     const mine = await prisma.file.findFirstOrThrow({ where: { ownerId: b.id, name: "sizinti.txt" }, include: { folder: true } });
     expect(mine.folder?.id).not.toBe(victimFolder.id);
     expect(mine.folder?.ownerId).toBe(b.id);
-  });
-
-  it("aşırı sıkıştırılmış (ZIP bombası benzeri) arşiv belleğe açılmadan reddedilir", async () => {
-    const a = await user();
-    const zip = new AdmZip();
-    zip.addFile("bomba.bin", Buffer.alloc(8 * 1024 * 1024, 0)); // 8 MB sıfır → çok yüksek oran
-    asUser(a);
-    const { POST } = await import("@/app/api/files/zip-upload/route");
-    const form = new FormData();
-    form.set("file", new File([new Uint8Array(zip.toBuffer())], "b.zip", { type: "application/zip" }));
-    const res = await POST(new Request("http://x/api/files/zip-upload", { method: "POST", body: form }));
-    expect(res.status).toBe(400);
-    expect(await prisma.file.count({ where: { ownerId: a.id } })).toBe(0);
   });
 });
 

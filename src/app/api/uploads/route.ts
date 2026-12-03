@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
@@ -7,7 +8,7 @@ import { UploadError, createSession } from "@/lib/upload-sessions";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  name: z.string().min(1).max(255),
+  name: z.string().min(1).max(NAME_MAX_LEN),
   size: z.number().int().positive(),
   mimeType: z.string().max(200).optional(),
   folderId: z.string().nullable().optional(),

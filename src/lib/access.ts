@@ -45,6 +45,26 @@ export async function canAccessFolder(user: User, folderId: string | null, need:
   return level !== null && sufficient(level, need);
 }
 
+/**
+ * Bir öğeyi (sahibi `srcOwnerId`) `destFolderId` hedefine taşımak yetki dışı mı?
+ * - ADMIN: serbest (hedefte EDIT kontrolü çağıranda ayrıca yapılır).
+ * - Köke (null) taşıma: yalnız öğenin sahibi.
+ * - Klasöre taşıma: hedef klasörün sahibi öğenin sahibiyle aynı olmalı; aksi halde paylaşılan
+ *   veri üçüncü kişilere açılır ya da diğer yetkililerden gizlenir.
+ * Hedefte EDIT izni ayrıca `canAccessFolder` ile doğrulanmalıdır.
+ */
+export async function canMoveTo(user: User, srcOwnerId: string, destFolderId: string | null): Promise<boolean> {
+  if (user.role === "ADMIN") return true;
+  // Sahip kendi öğesini her yere taşıyabilir (hedefte EDIT kontrolü rotada ayrıca yapılır).
+  if (user.id === srcOwnerId) return true;
+  // Sahip olmayan (EDIT alıcısı, departman yöneticisi): köke taşıyamaz, yalnız aynı sahibin klasörlerine.
+  if (destFolderId === null) return false;
+  const dest = await prisma.folder.findUnique({ where: { id: destFolderId }, select: { ownerId: true } });
+  return !!dest && dest.ownerId === srcOwnerId;
+}
+
+export const MOVE_FORBIDDEN_MESSAGE = "Bu öğeyi oraya taşıma yetkiniz yok";
+
 export async function filePermissionLevel(user: User, fileId: string): Promise<Permission | null> {
   if (user.role === "ADMIN") return "EDIT";
 

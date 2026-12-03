@@ -131,7 +131,7 @@ export default function ShareDialog({
     }
     setBusy(true);
     const expiresInHours = EXPIRY_OPTIONS[expiryIdx].hours;
-    await fetch(withBasePath("/api/share"), {
+    const res = await fetch(withBasePath("/api/share"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -142,6 +142,11 @@ export default function ShareDialog({
       }),
     });
     setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      toast(d.error ?? "Bağlantı oluşturulamadı", "error");
+      return;
+    }
     setCreatingLink(false);
     setExpiryIdx(0);
     setLimitEnabled(false);

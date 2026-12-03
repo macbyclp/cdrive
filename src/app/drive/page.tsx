@@ -129,6 +129,8 @@ function DriveInner() {
   // Yükleme ilerleme paneli: her dosya için bayt bazlı çubuk (XMLHttpRequest ile).
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const uploadSeq = useRef(0);
+  /** "Yeniden dene" sonrası listeyi yenilemek için güncel load/refreshMe (aşağıda tanımlı). */
+  const afterRetryRef = useRef<() => void>(() => {});
   const uploadsActive = uploads.some((u) => u.status === "sending" || u.status === "processing");
 
   // Yükleme sürerken sekmeyi kapatmaya/yenilemeye kalkarsa uyar (yarım kalan yükleme kaybolmasın).
@@ -156,20 +158,33 @@ function DriveInner() {
     const id = ++uploadSeq.current;
     const patch = (p: Partial<UploadItem>) => setUploads((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     const onSent = () => patch({ status: "processing", loaded: file.size });
-    let handle: { promise: Promise<XhrUploadResult>; abort: () => void };
-    if (opts?.extract || file.size >= CHUNKED_THRESHOLD) {
-      handle = chunkedUpload({ file, folderId: targetFolderId, extract: opts?.extract, onProgress: (loaded) => patch({ loaded }), onSent });
-    } else {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (targetFolderId) fd.append("folderId", targetFolderId);
-      handle = xhrUpload(withBasePath("/api/files"), fd, (loaded) => patch({ loaded }), onSent);
-    }
-    setUploads((list) => [...list, { id, name: file.name, size: file.size, loaded: 0, status: "sending", abort: handle.abort }]);
-    const res = await handle.promise;
-    if (res.ok) patch({ status: "done", loaded: file.size, abort: undefined });
-    else patch({ status: "error", error: errorOf(res, t("toast.uploadFailed")), abort: undefined });
-    return res;
+    const attempt = async (resumeId?: string, isRetry = false): Promise<XhrUploadResult> => {
+      let handle: { promise: Promise<XhrUploadResult>; abort: () => void };
+      if (opts?.extract || file.size >= CHUNKED_THRESHOLD) {
+        handle = chunkedUpload({ file, folderId: targetFolderId, extract: opts?.extract, resumeId, onProgress: (loaded) => patch({ loaded }), onSent });
+      } else {
+        const fd = new FormData();
+        fd.append("file", file);
+        if (targetFolderId) fd.append("folderId", targetFolderId);
+        handle = xhrUpload(withBasePath("/api/files"), fd, (loaded) => patch({ loaded }), onSent);
+      }
+      // Küçük dosyada (xhrUpload) iptal yanıtı status 0 + "İptal edildi" döner; kullanıcı iptalini ayırt etmek için bayrak tutulur.
+      let userCancelled = false;
+      patch({ status: "sending", error: undefined, abort: () => { userCancelled = true; handle.abort(); }, retry: undefined });
+      let res = await handle.promise;
+      if (userCancelled && !res.ok) res = { ...res, cancelled: true };
+      if (res.ok) {
+        patch({ status: "done", loaded: file.size, abort: undefined, retry: undefined });
+        // İlk denemede çağıran listeyi yeniler; "Yeniden dene" sonrası çağıran yoktur, burada yenilenir.
+        if (isRetry) {
+          afterRetryRef.current();
+        }
+      } else if (res.cancelled) patch({ status: "cancelled", abort: undefined, retry: () => void attempt(undefined, true) });
+      else patch({ status: "error", error: errorOf(res, t("toast.uploadFailed")), abort: undefined, retry: () => void attempt(res.resumeId, true) });
+      return res;
+    };
+    setUploads((list) => [...list, { id, name: file.name, size: file.size, loaded: 0, status: "sending" }]);
+    return attempt();
   }
 
   /** Boyutu bilinmeyen sunucu işlerini (ZIP hazırlama/çıkarma) panelde "işleniyor" satırı olarak gösterir. */
@@ -281,6 +296,15 @@ function DriveInner() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // Hata yanıtı sessizce "boş liste" gibi görünmesin: ok değilse fırlat.
+    const fetchJson = async (url: string) => {
+      const res = await fetch(withBasePath(url));
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error ?? t("toast.loadFailed"));
+      }
+      return res.json();
+    };
     try {
       if (view === "search") {
         const params = new URLSearchParams({ q });
@@ -289,38 +313,32 @@ function DriveInner() {
         if (searchFilters.dateTo) params.set("dateTo", searchFilters.dateTo);
         if (searchFilters.minSizeMb) params.set("minSizeMb", searchFilters.minSizeMb);
         if (searchFilters.maxSizeMb) params.set("maxSizeMb", searchFilters.maxSizeMb);
-        const res = await fetch(withBasePath(`/api/search?${params.toString()}`));
-        const data = await res.json();
+        const data = await fetchJson(`/api/search?${params.toString()}`);
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "shared") {
-        const res = await fetch(withBasePath("/api/shared-with-me"));
-        const data = await res.json();
+        const data = await fetchJson("/api/shared-with-me");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "recent") {
-        const res = await fetch(withBasePath("/api/recent"));
-        const data = await res.json();
+        const data = await fetchJson("/api/recent");
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "starred") {
-        const res = await fetch(withBasePath("/api/stars"));
-        const data = await res.json();
+        const data = await fetchJson("/api/stars");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "trash") {
-        const res = await fetch(withBasePath("/api/trash"));
-        const data = await res.json();
+        const data = await fetchJson("/api/trash");
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
       } else if (view === "media") {
-        const res = await fetch(withBasePath("/api/media"));
-        const data = await res.json();
+        const data = await fetchJson("/api/media");
         setFolders([]);
         setFiles(data.files ?? []);
         setBreadcrumb([]);
@@ -342,6 +360,13 @@ function DriveInner() {
       setLoading(false);
     }
   }, [folderId, view, q, searchFilters, t]);
+
+  useEffect(() => {
+    afterRetryRef.current = () => {
+      void load();
+      refreshMe();
+    };
+  }, [load, refreshMe]);
 
   useEffect(() => {
     refreshMe();
@@ -376,10 +401,13 @@ function DriveInner() {
         if (cancelled || !f?.id) return;
         setApprovalTarget({ id: f.id, name: f.name, ownerId: f.ownerId });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) toast(t("toast.loadFailed"), "error");
+      });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approvalDeepLinkId]);
 
   function goFolder(id: string | null) {
@@ -487,7 +515,9 @@ function DriveInner() {
     startUploadBatch();
     for (const file of Array.from(fileList)) {
       const res = await trackedUpload(file, folderId);
-      if (!res.ok) toast(`${file.name}: ${errorOf(res, t("toast.uploadFailed"))}`, "error");
+      if (!res.ok) {
+        if (!res.cancelled) toast(`${file.name}: ${errorOf(res, t("toast.uploadFailed"))}`, "error");
+      }
       else ok++;
     }
     if (ok > 0) toast(ok === 1 ? t("toast.fileUploaded") : t("toast.filesUploadedCount", { count: ok }), "success");
@@ -503,7 +533,7 @@ function DriveInner() {
     const res = await trackedUpload(zipFile, folderId, { extract: true });
     setZipUploading(false);
     if (!res.ok) {
-      toast(errorOf(res, t("toast.zipUploadFailed")), "error");
+      if (!res.cancelled) toast(errorOf(res, t("toast.zipUploadFailed")), "error");
       return;
     }
     const d = res.data as { filesCreated: number; foldersCreated: number; skipped?: number };
@@ -544,7 +574,7 @@ function DriveInner() {
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => entry.file!(resolve, reject));
       const res = await trackedUpload(file, parentFolderId);
-      if (!res.ok) toast(`${entry.name}: ${errorOf(res, t("toast.uploadFailed"))}`, "error");
+      if (!res.ok && !res.cancelled) toast(`${entry.name}: ${errorOf(res, t("toast.uploadFailed"))}`, "error");
       return res.ok;
     }
     if (entry.isDirectory) {
@@ -1369,7 +1399,7 @@ function DriveInner() {
             </div>
           )}
 
-          {!loading && folders.length === 0 && files.length === 0 && (
+          {!loading && !error && folders.length === 0 && files.length === 0 && (
             <DriveEmptyState
               view={view}
               inSubfolder={!!folderId}

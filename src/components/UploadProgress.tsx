@@ -9,9 +9,11 @@ export type UploadItem = {
   size: number;
   loaded: number;
   /** sending: bayt gönderiliyor · processing: gönderildi, sunucu işliyor · done · error */
-  status: "sending" | "processing" | "done" | "error";
+  status: "sending" | "processing" | "done" | "error" | "cancelled";
   error?: string;
   abort?: () => void;
+  /** Hata sonrası "Yeniden dene" (varsa kaldığı yerden devam eder). */
+  retry?: () => void;
 };
 
 /** Sağ altta yüzen yükleme paneli: genel ilerleme + dosya başına çubuk. Bitince kullanıcı kapatır (hatalar okunabilsin). */
@@ -28,7 +30,7 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
   const doneCount = items.filter((i) => i.status === "done").length;
   const errorCount = items.filter((i) => i.status === "error").length;
   // Çok dosyada yalnızca etkin + son birkaç dosyayı göster (panel ekranı kaplamasın).
-  const visible = items.filter((i) => i.status === "sending" || i.status === "processing" || i.status === "error").concat(items.filter((i) => i.status === "done").slice(-2)).slice(0, 6);
+  const visible = items.filter((i) => i.status === "sending" || i.status === "processing" || i.status === "error" || i.status === "cancelled").concat(items.filter((i) => i.status === "done").slice(-2)).slice(0, 6);
 
   return (
     <div
@@ -42,8 +44,8 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
           {active ? t("uploading", { done: doneCount, total: items.length }) : errorCount > 0 ? t("finishedWithErrors", { ok: doneCount, failed: errorCount }) : t("finished", { count: doneCount })}
         </span>
         {!active && (
-          <button className="btn-ghost !px-2 !py-0.5 text-xs" onClick={onClose} aria-label={t("close")}>
-            ✕
+          <button type="button" className="btn-ghost !px-2 !py-0.5 text-xs" onClick={onClose} aria-label={t("close")}>
+            <span aria-hidden="true">✕</span>
           </button>
         )}
       </div>
@@ -52,6 +54,7 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
         className="mb-2 h-2 w-full overflow-hidden rounded-full"
         style={{ background: "var(--surface-muted)" }}
         role="progressbar"
+        aria-label={t("overall")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
@@ -79,20 +82,34 @@ export default function UploadProgress({ items, onClose }: { items: UploadItem[]
                 <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text-primary)" }} title={i.name}>
                   {i.name}
                 </span>
-                <span className="shrink-0" style={{ color: i.status === "error" ? "var(--danger)" : "var(--text-secondary)" }}>
+                <span className="shrink-0" role={i.status === "error" ? "alert" : undefined} style={{ color: i.status === "error" ? "var(--danger)" : "var(--text-secondary)" }}>
                   {i.status === "done" && "✓"}
                   {i.status === "error" && (i.error ?? t("failed"))}
+                  {i.status === "cancelled" && t("cancelled")}
                   {i.status === "processing" && t("processing")}
                   {i.status === "sending" && `${p}%`}
                 </span>
+                {(i.status === "error" || i.status === "cancelled") && i.retry && (
+                  <button type="button" className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.retry} aria-label={t("retryAria", { name: i.name })}>
+                    {t("retry")}
+                  </button>
+                )}
                 {i.status === "sending" && i.abort && (
-                  <button className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.abort} aria-label={t("cancel")}>
-                    ✕
+                  <button type="button" className="btn-ghost !px-1.5 !py-0 text-xs" onClick={i.abort} aria-label={t("cancelNamed", { name: i.name })}>
+                    <span aria-hidden="true">✕</span>
                   </button>
                 )}
               </div>
               {(i.status === "sending" || i.status === "processing") && (
-                <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full" style={{ background: "var(--surface-muted)" }}>
+                <div
+                  className="mt-0.5 h-1 w-full overflow-hidden rounded-full"
+                  style={{ background: "var(--surface-muted)" }}
+                  role="progressbar"
+                  aria-label={t("fileProgress", { name: i.name })}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={i.status === "processing" ? undefined : p}
+                >
                   <div className={`h-1 rounded-full ${i.status === "processing" ? "animate-pulse" : ""}`} style={{ width: `${i.status === "processing" ? 100 : p}%`, background: "var(--accent)" }} />
                 </div>
               )}

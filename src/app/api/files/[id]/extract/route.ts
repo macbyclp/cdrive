@@ -7,6 +7,7 @@ import { errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { storagePathFor } from "@/lib/storage";
 import { extractZipToFolder } from "@/lib/zip-extract";
 import { validFileName } from "@/lib/agent-upload";
+import { firstFreeName } from "@/lib/file-names";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 900;
@@ -38,10 +39,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // Sarmalayıcı klasör: zip adı (çakışırsa " (2)"…) — arşivin içeriği mevcut dosyaların arasına dağılmasın.
     let base = file.name.replace(/\.zip$/i, "").trim();
     if (!validFileName(base)) base = "Cdrive-arsiv";
-    let folderName = base;
-    for (let n = 2; await prisma.folder.findFirst({ where: { name: folderName, parentId: destParent, deletedAt: null, ...(destParent === null ? { ownerId: user.id } : {}) } }); n++) {
-      folderName = `${base} (${n})`;
-    }
+    const folderName = await firstFreeName(
+      base,
+      async (candidate) => !!(await prisma.folder.findFirst({ where: { name: candidate, parentId: destParent, deletedAt: null, ...(destParent === null ? { ownerId: user.id } : {}) } })),
+      { withExt: false },
+    );
     const parent = destParent ? await prisma.folder.findUnique({ where: { id: destParent } }) : null;
     const wrapper = await prisma.folder.create({
       data: { name: folderName, parentId: destParent, ownerId: user.id, departmentId: parent?.departmentId ?? (user.role === "MANAGER" ? user.departmentId : null) },

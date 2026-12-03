@@ -25,6 +25,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Üretim bağımlılıklarında KRİTİK güvenlik açığı varsa CI kırılır (ör. Next.js RCE advisory'leri).
+      # Yüksek seviye uyarılar şimdilik yalnız raporlanır; ana sürüm yükseltmesi gerektirenler ayrı ele alınıyor.
+      - name: Bağımlılık güvenlik kapısı (kritik)
+        run: npm audit --omit=dev --audit-level=critical
+      - name: Bağımlılık güvenlik raporu (yüksek, bilgi amaçlı)
+        run: npm audit --omit=dev --audit-level=high || true
       - run: npx prisma generate
       - run: npm run lint
       - run: npm run typecheck

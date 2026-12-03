@@ -7,6 +7,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   try {
     await requireRole("ADMIN");
     const { id } = await params;
+    const group = await prisma.group.findUnique({ where: { id }, select: { id: true } });
+    if (!group) return NextResponse.json({ error: "Grup bulunamadı" }, { status: 404 });
     await prisma.group.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (err) {

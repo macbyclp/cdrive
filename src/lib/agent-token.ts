@@ -53,6 +53,14 @@ export async function createApiToken(userId: string, name: string, days = DEFAUL
   return { token, row };
 }
 
+/**
+ * Kullanıcının tüm etkin erişim anahtarlarını iptal eder. Şifre değişince/sıfırlanınca çağrılır: ele geçirilmiş bir
+ * oturumla üretilmiş anahtar, oturumlar kapatıldıktan sonra da çalışmaya devam etmesin.
+ */
+export function revokeApiTokensQuery(userId: string, db: Pick<typeof prisma, "apiToken"> = prisma) {
+  return db.apiToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
 /** İstekteki "Authorization: Bearer cdrv_…" anahtarını doğrular; kullanıcıyı ve anahtar kaydını döner. */
 export async function authenticateAgent(req: Request): Promise<{ user: User; tokenId: string; agent: string }> {
   const header = req.headers.get("authorization") ?? "";

@@ -12,6 +12,7 @@ import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { readFile } from "@/lib/storage";
 import { errorResponse } from "@/lib/api-helpers";
 import { readableText } from "@/lib/claude";
+import { firstFreeName } from "@/lib/file-names";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     let oldText: string | null = null;
     let stale = false;
-    if (p.kind === "edit" && p.fileId) {
+    // Mevcut içerik YALNIZCA kullanıcının dosyayı hâlâ görebildiği durumda döner (öneriden sonra izin kaldırılmış olabilir).
+    if (p.kind === "edit" && p.fileId && (await canAccessFile(user, p.fileId, "VIEW"))) {
       const file = await prisma.file.findUnique({ where: { id: p.fileId }, include: { currentVersion: true } });
       if (file?.currentVersion) {
         stale = file.currentVersion.id !== p.baseVersionId;
@@ -108,13 +110,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         await revert();
         return NextResponse.json({ error: "Bu klasörde dosya oluşturma yetkiniz yok" }, { status: 403 });
       }
-      const dot = p.name.lastIndexOf(".");
-      const stem = dot > 0 ? p.name.slice(0, dot) : p.name;
-      const ext = dot > 0 ? p.name.slice(dot) : "";
-      let name = p.name;
-      for (let n = 2; await prisma.file.findFirst({ where: { folderId: p.folderId, name, deletedAt: null } }); n++) {
-        name = `${stem} (${n})${ext}`;
-      }
+      const name = await firstFreeName(
+        p.name,
+        async (candidate) => !!(await prisma.file.findFirst({ where: { folderId: p.folderId, name: candidate, deletedAt: null, ...(p.folderId === null ? { ownerId: user.id } : {}) } })),
+      );
       await assertFilePolicy(name, BigInt(buffer.byteLength));
       await assertQuota(user, BigInt(buffer.byteLength));
       const mimeType = mime.lookup(name) || "text/plain";

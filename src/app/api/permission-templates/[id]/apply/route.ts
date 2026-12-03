@@ -36,8 +36,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       if (m.group) for (const gm of m.group.members) userIds.add(gm.userId);
     }
 
+    // Pasif kullanıcılara (doğrudan ya da grup üyesi olarak) izin verilmez.
+    const activeIds = new Set(
+      (await prisma.user.findMany({ where: { id: { in: [...userIds] }, active: true }, select: { id: true } })).map((u) => u.id)
+    );
+
     let applied = 0;
     for (const targetUserId of userIds) {
+      if (!activeIds.has(targetUserId)) continue;
       if (body.targetType === "file") {
         await prisma.filePermission.upsert({
           where: { fileId_userId: { fileId: body.targetId, userId: targetUserId } },

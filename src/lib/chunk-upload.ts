@@ -4,11 +4,11 @@
 
 import { withBasePath } from "@/lib/basePath";
 import type { XhrUploadResult } from "@/lib/upload-xhr";
+import { isRetryable, receivedSet, retryDelay, serverMessage } from "@/lib/upload-retry";
 
 /** Bu boyuttan büyük dosyalar parçalı yüklenir (küçükler tek istekle). */
 export const CHUNKED_THRESHOLD = 8 * 1024 * 1024;
 const CONCURRENCY = 3;
-const MAX_RETRIES = 4;
 
 type Init = { id: string; chunkSize: number; chunkCount: number };
 
@@ -44,6 +44,8 @@ export function chunkedUpload(opts: {
   /** true: dosya .zip ve sunucuda hedef klasöre çıkarılır (zip'in kendisi saklanmaz). */
   extract?: boolean;
   onProgress: (loaded: number) => void;
+  /** Önceki başarısız denemeden kalan oturum: yeni oturum açmadan, alınmamış parçalardan devam eder. */
+  resumeId?: string;
   /** Tüm parçalar gönderildi; sunucu birleştirip kaydediyor. */
   onSent?: () => void;
 }): { promise: Promise<XhrUploadResult>; abort: () => void } {
@@ -53,30 +55,50 @@ export function chunkedUpload(opts: {
   let sessionId: string | null = null;
 
   const fail = (status: number, error: string): XhrUploadResult => ({ ok: false, status, data: { error } });
+  const cancelled = (): XhrUploadResult => ({ ok: false, status: 0, data: { error: "İptal edildi" }, cancelled: true });
+  const dropSession = (id: string) => void fetch(withBasePath(`/api/uploads/${id}`), { method: "DELETE" }).catch(() => {});
 
   const run = async (): Promise<XhrUploadResult> => {
-    // 1) başlat: yetki/kota/politika/disk BAŞTA denetlenir
+    // 1) başlat (ya da kalan oturumdan devam): yetki/kota/politika/disk BAŞTA denetlenir
     let init: Init;
-    try {
-      const res = await fetch(withBasePath("/api/uploads"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: file.name, size: file.size, mimeType: file.type || undefined, folderId: opts.folderId, extract: !!opts.extract }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, status: res.status, data };
-      init = data as Init;
-    } catch {
-      return fail(0, "Ağ hatası");
+    const done = new Set<number>();
+    let resumed = false;
+    if (opts.resumeId) {
+      try {
+        const res = await fetch(withBasePath(`/api/uploads/${opts.resumeId}`));
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          init = data as Init;
+          for (const n of receivedSet(data, init.chunkCount)) done.add(n);
+          resumed = true;
+        }
+      } catch {
+        /* oturum okunamadı: baştan başla */
+      }
     }
-    sessionId = init.id;
+    if (!resumed) {
+      try {
+        const res = await fetch(withBasePath("/api/uploads"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: file.name, size: file.size, mimeType: file.type || undefined, folderId: opts.folderId, extract: !!opts.extract }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return { ok: false, status: res.status, data };
+        init = data as Init;
+      } catch {
+        return fail(0, "Ağ hatası");
+      }
+    }
+    sessionId = init!.id;
     if (aborted) {
-      void fetch(withBasePath(`/api/uploads/${init.id}`), { method: "DELETE" }).catch(() => {});
-      return fail(0, "İptal edildi");
+      dropSession(init!.id);
+      return cancelled();
     }
+    const session = init!;
 
     // 2) parçalar: 3 paralel, her biri yeniden denenebilir
-    const perChunk = new Array<number>(init.chunkCount).fill(0);
+    const perChunk = Array.from({ length: session.chunkCount }, (_, i) => (done.has(i) ? Math.min(session.chunkSize, file.size - i * session.chunkSize) : 0));
     const report = () => opts.onProgress(perChunk.reduce((a, b) => a + b, 0));
     let next = 0;
     let failure: XhrUploadResult | null = null;
@@ -85,14 +107,15 @@ export function chunkedUpload(opts: {
       for (;;) {
         if (aborted || failure) return;
         const index = next++;
-        if (index >= init.chunkCount) return;
-        const start = index * init.chunkSize;
-        const blob = file.slice(start, Math.min(file.size, start + init.chunkSize));
+        if (index >= session.chunkCount) return;
+        if (done.has(index)) continue;
+        const start = index * session.chunkSize;
+        const blob = file.slice(start, Math.min(file.size, start + session.chunkSize));
         let attempt = 0;
         for (;;) {
           perChunk[index] = 0;
           const r = await sendChunk(
-            withBasePath(`/api/uploads/${init.id}/chunks/${index}`),
+            withBasePath(`/api/uploads/${session.id}/chunks/${index}`),
             blob,
             (loaded) => {
               perChunk[index] = loaded;
@@ -106,30 +129,34 @@ export function chunkedUpload(opts: {
             report();
             break;
           }
-          // 4xx (429 hariç) kalıcı hata: yeniden denemenin anlamı yok
-          const permanent = r.status >= 400 && r.status < 500 && r.status !== 429;
-          if (permanent || ++attempt > MAX_RETRIES) {
-            failure = { ok: false, status: r.status, data: r.data ?? { error: "Parça yüklenemedi" } };
+          const delay = isRetryable(r.status) ? retryDelay(attempt) : null;
+          if (delay === null) {
+            failure = { ok: false, status: r.status, data: { error: serverMessage(r.data, "Parça yüklenemedi") } };
             return;
           }
-          await new Promise((res) => setTimeout(res, 500 * 2 ** (attempt - 1)));
+          attempt++;
+          await new Promise((res) => setTimeout(res, delay));
+          if (aborted) return;
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, init.chunkCount) }, worker));
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, session.chunkCount) }, worker));
 
-    if (aborted) return fail(0, "İptal edildi");
+    if (aborted) return cancelled();
     if (failure) {
-      void fetch(withBasePath(`/api/uploads/${init.id}`), { method: "DELETE" }).catch(() => {});
-      return failure;
+      const f: XhrUploadResult = failure;
+      // Geçici hata: oturum sunucuda kalır, "Yeniden dene" kaldığı yerden devam eder. Kalıcı hata: temizle.
+      if (isRetryable(f.status)) return { ...f, resumeId: session.id };
+      dropSession(session.id);
+      return f;
     }
 
     // 3) birleştir + kaydet (zip çıkarma burada, uzun sürebilir)
     opts.onSent?.();
     try {
-      const res = await fetch(withBasePath(`/api/uploads/${init.id}/complete`), { method: "POST" });
+      const res = await fetch(withBasePath(`/api/uploads/${session.id}/complete`), { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      return { ok: res.ok, status: res.status, data };
+      return { ok: res.ok, status: res.status, data: res.ok ? data : { error: serverMessage(data, "Birleştirme başarısız") } };
     } catch {
       return fail(0, "Ağ hatası (birleştirme yanıtı alınamadı; dosya listesini yenileyin)");
     }
@@ -140,7 +167,7 @@ export function chunkedUpload(opts: {
     abort: () => {
       aborted = true;
       for (const x of active) x.abort();
-      if (sessionId) void fetch(withBasePath(`/api/uploads/${sessionId}`), { method: "DELETE" }).catch(() => {});
+      if (sessionId) dropSession(sessionId);
     },
   };
 }

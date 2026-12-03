@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { revokeApiTokensQuery } from "@/lib/agent-token";
 import { requireRole, hashPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
@@ -32,6 +33,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "Kendi admin hesabınızı düşüremez/pasifleştiremezsiniz" }, { status: 400 });
     }
 
+    const target = await prisma.user.findUnique({ where: { id }, select: { role: true, active: true } });
+    if (!target) return NextResponse.json({ error: "Kullanıcı bulunamadı" }, { status: 404 });
+    // Son aktif admini düşürmek/pasifleştirmek sistemi yönetimsiz bırakır (başka bir admin
+    // olsa bile hedef admin ise, geriye en az bir AKTİF admin kalmalı).
+    const removesAdmin = body.active === false || (body.role !== undefined && body.role !== "ADMIN");
+    if (target.role === "ADMIN" && target.active && removesAdmin) {
+      const others = await prisma.user.count({ where: { role: "ADMIN", active: true, id: { not: id } } });
+      if (others === 0) {
+        return NextResponse.json({ error: "Son aktif admin düşürülemez/pasifleştirilemez" }, { status: 400 });
+      }
+    }
+
     const data: Record<string, unknown> = { ...body };
     delete data.password;
     if (body.quotaBytes !== undefined) data.quotaBytes = BigInt(body.quotaBytes);
@@ -41,6 +54,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // Admin şifre sıfırladıysa hedef kullanıcının tüm açık oturumları kapanır.
     if (body.password) {
       await prisma.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await revokeApiTokensQuery(id);
     }
     await logAudit({
       userId: admin.id,

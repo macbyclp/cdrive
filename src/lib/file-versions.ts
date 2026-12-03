@@ -71,14 +71,14 @@ export async function createFileFromKey(input: NewFileFromKeyInput) {
 /**
  * Var olan bir dosyaya yeni bir versiyon ekler (diske yazar, FileVersion oluşturur,
  * currentVersionId + kota muhasebesini günceller). `POST /api/files` (yeniden
- * yükleme ile versiyonlama), zip-upload ve OnlyOffice kaydetme callback'i tarafından ortak
+ * yükleme ile versiyonlama), ZIP çıkarma (parçalı yükleme yolu da FromKey varyantını kullanır) ve OnlyOffice kaydetme callback'i tarafından ortak
  * kullanılır. Yeni sürümün TAM boyutu sahibin kotasına eklenir (eski sürümler de sayıldığı için).
  */
 export async function saveNewFileVersion(
   existing: PrismaFile,
   buffer: Buffer,
   uploaderId: string,
-  opts?: { mimeType?: string; auditDetailPrefix?: string }
+  opts?: { mimeType?: string; auditDetailPrefix?: string; expectedVersionId?: string | null }
 ) {
   const searchText = await extractSearchText(buffer, opts?.mimeType || existing.mimeType);
   const storageKey = await writeFile(buffer);
@@ -90,7 +90,7 @@ export async function saveNewFileVersionFromKey(
   existing: PrismaFile,
   content: { storageKey: string; size: bigint; searchText?: string | null },
   uploaderId: string,
-  opts?: { mimeType?: string; auditDetailPrefix?: string }
+  opts?: { mimeType?: string; auditDetailPrefix?: string; expectedVersionId?: string | null }
 ) {
   const { storageKey, size, searchText = null } = content;
 
@@ -102,6 +102,12 @@ export async function saveNewFileVersionFromKey(
       if (!current || current.deletedAt) {
         const err = new Error("Dosya bulunamadı veya çöp kutusunda");
         (err as Error & { status?: number }).status = 404;
+        throw err;
+      }
+      // Eşzamanlı değişiklik denetimi (masaüstü eşitleme): sahip kilidi altında, beklenen sürüm hâlâ güncel mi?
+      if (opts?.expectedVersionId && current.currentVersionId !== opts.expectedVersionId) {
+        const err = new Error("Dosya Cdrive'da başka biri tarafından değiştirilmiş");
+        Object.assign(err, { status: 409, currentVersionId: current.currentVersionId });
         throw err;
       }
       const owner = await tx.user.findUniqueOrThrow({ where: { id: current.ownerId } });

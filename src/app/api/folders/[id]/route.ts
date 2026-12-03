@@ -1,14 +1,16 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
-import { canAccessFolder } from "@/lib/access";
+import { canAccessFolder, canMoveTo, MOVE_FORBIDDEN_MESSAGE } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { softDeleteFolderRecursive } from "@/lib/trash";
+import { validFileName } from "@/lib/agent-upload";
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().max(255).transform((s) => s.trim()).refine((n) => validFileName(n) && n.length <= NAME_MAX_LEN, "Geçersiz klasör adı (boş olamaz; / \\ ve kontrol karakterleri, \".\" ve \"..\" kullanılamaz; en çok 191 karakter)").optional(),
   parentId: z.string().nullable().optional(),
 });
 
@@ -21,12 +23,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     const body = patchSchema.parse(await req.json());
 
+    // Çöp kutusundaki (ya da var olmayan — ADMIN için yetki kontrolü geçer) klasör yeniden adlandırılamaz/taşınamaz.
+    const existing = await prisma.folder.findUnique({ where: { id }, select: { deletedAt: true, ownerId: true } });
+    if (!existing || existing.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
+    if (body.parentId !== undefined && !(await canMoveTo(user, existing.ownerId, body.parentId))) {
+      return NextResponse.json({ error: MOVE_FORBIDDEN_MESSAGE }, { status: 403 });
+    }
+
     if (body.parentId !== undefined && body.parentId !== null) {
       if (body.parentId === id) {
         return NextResponse.json({ error: "Bir klasör kendi içine taşınamaz" }, { status: 400 });
       }
       const destOk = await canAccessFolder(user, body.parentId, "EDIT");
       if (!destOk) return NextResponse.json({ error: "Hedef klasörde yetkiniz yok" }, { status: 403 });
+      const dest = await prisma.folder.findUnique({ where: { id: body.parentId }, select: { deletedAt: true } });
+      if (!dest || dest.deletedAt) return NextResponse.json({ error: "Hedef klasör bulunamadı" }, { status: 404 });
       if (await isDescendant(id, body.parentId)) {
         return NextResponse.json({ error: "Bir klasör kendi alt klasörüne taşınamaz" }, { status: 400 });
       }

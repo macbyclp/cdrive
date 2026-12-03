@@ -18,6 +18,8 @@ import { extractSearchText } from "@/lib/text-extract";
 import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { logAudit } from "@/lib/audit";
 import { moveIntoStorage, uploadsDir } from "@/lib/storage";
+import { validFileName } from "@/lib/agent-upload";
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 
 // ZIP bombası koruması: girdi sayısı, ilan edilen + GERÇEK açılmış toplam boyut ve sıkıştırma oranı sınırlıdır.
 export const ZIP_MAX_ENTRIES = Number(process.env.ZIP_MAX_ENTRIES || 20000);
@@ -25,9 +27,46 @@ export const ZIP_MAX_TOTAL_BYTES = Number(process.env.ZIP_MAX_TOTAL_BYTES || 20 
 export const ZIP_MAX_RATIO = 200;
 const SEARCH_TEXT_MAX_BYTES = 25 * 1024 * 1024;
 
-// "." / ".." parçaları klasör adı olarak oluşturulmaz (ör. "a/../b" → "a/b"; zip-slip ve sonradan indirmede yol geçişi).
-function isSafeSegment(s: string) {
-  return s !== "" && s !== "." && s !== "..";
+const SEGMENT_MAX_LEN = NAME_MAX_LEN; // validFileName ile aynı üst sınır (VARCHAR(191))
+const SEGMENT_EXT_MAX_LEN = 20;
+const SEGMENT_FORBIDDEN = String.fromCharCode(92) + '/:*?"<>|';
+
+/**
+ * Zip içindeki tek bir yol parçasını (dosya ya da klasör adı) güvenli ada çevirir; kurtarılamazsa null (girdi atlanır).
+ * Temizleme: kontrol karakterleri silinir, Windows'ta yasaklı karakterler (\ / : * ? " < > |) "_" olur, baştaki/sondaki
+ * boşluk ile sondaki nokta/boşluklar atılır, 191 karakteri aşan ad uzantı korunarak kısaltılır. Türkçe harfler korunur.
+ * Sonuç her zaman validFileName'den geçer; ".", ".." ve boş ad reddedilir.
+ */
+export function sanitizeZipSegment(raw: string): string | null {
+  let s = "";
+  for (const ch of raw) {
+    const code = ch.codePointAt(0)!;
+    if (code < 32 || code === 127 || (code >= 0x80 && code <= 0x9f)) continue; // kontrol karakterleri
+    s += SEGMENT_FORBIDDEN.includes(ch) ? "_" : ch;
+  }
+  const trimEnd = (v: string) => v.replace(/[. \u00a0]+$/u, "");
+  s = trimEnd(s.trim());
+  if (s.length > SEGMENT_MAX_LEN) {
+    const dot = s.lastIndexOf(".");
+    const ext = dot > 0 && s.length - dot <= SEGMENT_EXT_MAX_LEN ? s.slice(dot) : "";
+    let stem = s.slice(0, SEGMENT_MAX_LEN - ext.length);
+    if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1); // vekil çiftini ortadan bölme
+    s = trimEnd(stem) + ext;
+  }
+  if (s === "" || s === "." || s === ".." || !validFileName(s)) return null;
+  return s;
+}
+
+/** "a/../b//c" → ["a","b","c"] (".", ".." ve boş parçalar atılır); geçersiz bir klasör adı varsa hata fırlatır. */
+function splitSafeSegments(dirPath: string): string[] {
+  const out: string[] = [];
+  for (const raw of dirPath.split("/")) {
+    if (raw === "" || raw === "." || raw === "..") continue;
+    const seg = sanitizeZipSegment(raw);
+    if (seg === null) throw new Error("Geçersiz klasör adı");
+    out.push(seg);
+  }
+  return out;
 }
 
 /** Zip girdi adı: UTF-8 bayrağı yoksa ve baytlar geçerli UTF-8 değilse Türkçe Windows kod sayfasına (1254) düşer. */
@@ -66,7 +105,7 @@ export async function extractZipToFolder(opts: {
 
   async function ensureFolderPath(dirPath: string): Promise<string | null> {
     if (folderCache.has(dirPath)) return folderCache.get(dirPath)!;
-    const parts = dirPath.split("/").filter(isSafeSegment);
+    const parts = splitSafeSegments(dirPath);
     let currentPath = "";
     let currentParentId = rootFolderId;
     for (const part of parts) {
@@ -101,12 +140,16 @@ export async function extractZipToFolder(opts: {
   }
 
   async function handleFile(entry: yauzl.Entry, fullPath: string) {
-    const segments = fullPath.split("/").filter(isSafeSegment);
-    const name = segments.pop();
+    const rawParts = fullPath.split("/").filter((x) => x !== "" && x !== "." && x !== "..");
+    const rawName = rawParts.pop();
+    const name = rawName === undefined ? null : sanitizeZipSegment(rawName);
     if (!name || name.startsWith(".")) {
       skipped++;
+      // Gizli dosyalar (ör. macOS __MACOSX/._*) bilinçli ve sessizce atlanır; yalnız kurtarılamayan ad açıklanır.
+      if (!name && errors.length < 10) errors.push(`${fullPath}: Geçersiz dosya adı, atlandı`);
       return;
     }
+    const segments = splitSafeSegments(rawParts.join("/"));
     const declared = entry.uncompressedSize;
     const packed = entry.compressedSize;
     if (declared > ZIP_MAX_TOTAL_BYTES || totalWritten + declared > ZIP_MAX_TOTAL_BYTES) throw new Error("Toplam boyut sınırı aşıldı");

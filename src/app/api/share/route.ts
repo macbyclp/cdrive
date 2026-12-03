@@ -3,7 +3,7 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { requireUser, hashPassword } from "@/lib/auth";
-import { canAccessFile } from "@/lib/access";
+import { canAccessFile, filePermissionLevel } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 
@@ -18,8 +18,10 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser();
     const body = schema.parse(await req.json());
-    const ok = await canAccessFile(user, body.fileId, "VIEW");
-    if (!ok) return NextResponse.json({ error: "Bu dosyaya erişiminiz yok" }, { status: 403 });
+    // Herkese açık bağlantı dosyayı kuruluş dışına açar: yalnız sahip, EDIT yetkilisi ve ADMIN oluşturabilir
+    // (salt-okunur paylaşılan kullanıcı dosyayı internete açamaz — ürün kararı 2026-12-03).
+    const ok = await canAccessFile(user, body.fileId, "EDIT");
+    if (!ok) return NextResponse.json({ error: "Bağlantı oluşturmak için bu dosyada düzenleme yetkiniz olmalı" }, { status: 403 });
 
     const token = randomBytes(24).toString("base64url");
     const link = await prisma.shareLink.create({
@@ -47,9 +49,14 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const fileId = searchParams.get("fileId");
     if (!fileId) return NextResponse.json({ error: "fileId gerekli" }, { status: 400 });
-    const ok = await canAccessFile(user, fileId, "VIEW");
-    if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
-    const links = await prisma.shareLink.findMany({ where: { fileId }, orderBy: { createdAt: "desc" } });
+    const level = await filePermissionLevel(user, fileId);
+    if (!level) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
+    // Sahip, ADMIN ve EDIT yetkililer dosyanın tüm bağlantılarını görür (filePermissionLevel bunlara "EDIT" döner);
+    // yalnızca VIEW yetkisi olan kullanıcı sadece kendi oluşturduğu bağlantıları görür — başkalarının token'ı sızmasın.
+    const links = await prisma.shareLink.findMany({
+      where: level === "EDIT" ? { fileId } : { fileId, createdById: user.id },
+      orderBy: { createdAt: "desc" },
+    });
     return NextResponse.json(
       links.map((l) => ({ ...l, passwordHash: undefined, hasPassword: !!l.passwordHash }))
     );

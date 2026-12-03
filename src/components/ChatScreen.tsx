@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import Avatar from "@/components/Avatar";
@@ -119,19 +119,22 @@ export default function ChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function loadContacts() {
+  const loadContacts = useCallback(() => {
     return fetch(withBasePath("/api/chat/contacts"))
       .then((r) => r.json())
       .then((d: ContactsResponse) => {
         setContacts(d);
         return d;
       })
-      .catch(() => null);
-  }
+      .catch(() => {
+        toast("Sohbet listesi yüklenemedi", "error");
+        return null;
+      });
+  }, [toast]);
 
   useEffect(() => {
     loadContacts();
-  }, []);
+  }, [loadContacts]);
 
   // Bildirim çanından "/chat?dm=X" veya "/chat?channel=X" ile gelen derin bağlantıyı aç — bir kez.
   useEffect(() => {
@@ -209,7 +212,7 @@ export default function ChatScreen() {
       loadContacts();
     };
     return () => es.close();
-  }, []);
+  }, [loadContacts]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
