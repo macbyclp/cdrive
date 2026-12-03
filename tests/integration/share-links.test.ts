@@ -217,6 +217,40 @@ describe("paylaşım bağlantısı oluşturma (POST /api/share)", () => {
     expect(list[0].passwordHash).toBeUndefined();
     expect(list[0].hasPassword).toBe(true);
   });
+
+  it("GET /api/share?fileId: VIEW kullanıcı yalnızca kendi bağlantılarını görür; sahip ve EDIT kullanıcı hepsini görür", async () => {
+    const owner = await user();
+    const viewer = await user();
+    const editor = await user();
+    const f = await file(owner);
+    await prisma.filePermission.create({ data: { fileId: f.id, userId: viewer.id, permission: "VIEW" } });
+    await prisma.filePermission.create({ data: { fileId: f.id, userId: editor.id, permission: "EDIT" } });
+
+    asUser(owner);
+    let mod = await import("@/app/api/share/route");
+    const ownerLink = await (await mod.POST(jsonReq("http://x/api/share", { fileId: f.id, password: "abcd1234" }))).json();
+
+    asUser(viewer);
+    mod = await import("@/app/api/share/route");
+    const viewerRes = await mod.POST(jsonReq("http://x/api/share", { fileId: f.id }));
+    expect(viewerRes.status).toBe(200);
+    const viewerLink = await viewerRes.json();
+
+    // VIEW kullanıcı: yalnızca kendi bağlantısı; sahibin (şifreli) bağlantısının token'ı görünmez.
+    const viewerList = await (await mod.GET(new Request(`http://x/api/share?fileId=${f.id}`))).json();
+    expect(viewerList.map((l: { id: string }) => l.id)).toEqual([viewerLink.id]);
+    expect(JSON.stringify(viewerList)).not.toContain(ownerLink.token);
+    expect(viewerList[0].passwordHash).toBeUndefined();
+
+    // Sahip ve EDIT kullanıcı: ikisini de görür, passwordHash hiçbirinde yok.
+    for (const u of [owner, editor]) {
+      asUser(u);
+      mod = await import("@/app/api/share/route");
+      const list = await (await mod.GET(new Request(`http://x/api/share?fileId=${f.id}`))).json();
+      expect(list.map((l: { id: string }) => l.id).sort()).toEqual([ownerLink.id, viewerLink.id].sort());
+      for (const l of list) expect(l.passwordHash).toBeUndefined();
+    }
+  });
 });
 
 describe("iptal (POST /api/share/revoke/[id])", () => {
