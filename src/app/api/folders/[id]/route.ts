@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
-import { canAccessFolder } from "@/lib/access";
+import { canAccessFolder, canMoveTo, MOVE_FORBIDDEN_MESSAGE } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { softDeleteFolderRecursive } from "@/lib/trash";
@@ -24,8 +24,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const body = patchSchema.parse(await req.json());
 
     // Çöp kutusundaki (ya da var olmayan — ADMIN için yetki kontrolü geçer) klasör yeniden adlandırılamaz/taşınamaz.
-    const existing = await prisma.folder.findUnique({ where: { id }, select: { deletedAt: true } });
+    const existing = await prisma.folder.findUnique({ where: { id }, select: { deletedAt: true, ownerId: true } });
     if (!existing || existing.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
+    if (body.parentId !== undefined && !(await canMoveTo(user, existing.ownerId, body.parentId))) {
+      return NextResponse.json({ error: MOVE_FORBIDDEN_MESSAGE }, { status: 403 });
+    }
 
     if (body.parentId !== undefined && body.parentId !== null) {
       if (body.parentId === id) {
