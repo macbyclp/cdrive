@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
-import { canAccessFile, canAccessFolder, canAccessChatChannel } from "@/lib/access";
+import { canAccessFile, canAccessFolder, canAccessChatChannel, canMoveTo, MOVE_FORBIDDEN_MESSAGE } from "@/lib/access";
 import { serveStoredFile } from "@/lib/http-range";
 import { logAudit } from "@/lib/audit";
 import { lockUser, adjustUsedBytes, versionBytesByOwner } from "@/lib/quota";
@@ -107,6 +107,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
     const body = patchSchema.parse(await req.json());
+    if (body.folderId !== undefined) {
+      const src = await prisma.file.findUnique({ where: { id }, select: { ownerId: true } });
+      if (!src) return NextResponse.json({ error: "Dosya bulunamadı" }, { status: 404 });
+      if (!(await canMoveTo(user, src.ownerId, body.folderId))) {
+        return NextResponse.json({ error: MOVE_FORBIDDEN_MESSAGE }, { status: 403 });
+      }
+    }
     if (body.folderId !== undefined && body.folderId !== null) {
       const destOk = await canAccessFolder(user, body.folderId, "EDIT");
       if (!destOk) return NextResponse.json({ error: "Hedef klasörde yetkiniz yok" }, { status: 403 });

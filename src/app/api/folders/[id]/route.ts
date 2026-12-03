@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
-import { canAccessFolder } from "@/lib/access";
+import { canAccessFolder, canMoveTo, MOVE_FORBIDDEN_MESSAGE } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { softDeleteFolderRecursive } from "@/lib/trash";
@@ -20,6 +20,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
     const body = patchSchema.parse(await req.json());
+
+    if (body.parentId !== undefined) {
+      const src = await prisma.folder.findUnique({ where: { id }, select: { ownerId: true } });
+      if (!src) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
+      if (!(await canMoveTo(user, src.ownerId, body.parentId))) {
+        return NextResponse.json({ error: MOVE_FORBIDDEN_MESSAGE }, { status: 403 });
+      }
+    }
 
     if (body.parentId !== undefined && body.parentId !== null) {
       if (body.parentId === id) {
