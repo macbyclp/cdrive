@@ -34,6 +34,10 @@
       "processing": "İşleniyor…",
       "failed": "Başarısız",
       "cancel": "İptal et",
+      "cancelAria": "{name} yüklemesini iptal et",
+      "cancelled": "İptal edildi",
+      "retry": "Yeniden dene",
+      "retryAria": "{name} yüklemesini yeniden dene",
       "close": "Kapat"
     },
     "nav": {

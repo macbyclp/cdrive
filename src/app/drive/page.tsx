@@ -156,20 +156,27 @@ function DriveInner() {
     const id = ++uploadSeq.current;
     const patch = (p: Partial<UploadItem>) => setUploads((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     const onSent = () => patch({ status: "processing", loaded: file.size });
-    let handle: { promise: Promise<XhrUploadResult>; abort: () => void };
-    if (opts?.extract || file.size >= CHUNKED_THRESHOLD) {
-      handle = chunkedUpload({ file, folderId: targetFolderId, extract: opts?.extract, onProgress: (loaded) => patch({ loaded }), onSent });
-    } else {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (targetFolderId) fd.append("folderId", targetFolderId);
-      handle = xhrUpload(withBasePath("/api/files"), fd, (loaded) => patch({ loaded }), onSent);
-    }
-    setUploads((list) => [...list, { id, name: file.name, size: file.size, loaded: 0, status: "sending", abort: handle.abort }]);
-    const res = await handle.promise;
-    if (res.ok) patch({ status: "done", loaded: file.size, abort: undefined });
-    else patch({ status: "error", error: errorOf(res, t("toast.uploadFailed")), abort: undefined });
-    return res;
+    const attempt = async (resumeId?: string): Promise<XhrUploadResult> => {
+      let handle: { promise: Promise<XhrUploadResult>; abort: () => void };
+      if (opts?.extract || file.size >= CHUNKED_THRESHOLD) {
+        handle = chunkedUpload({ file, folderId: targetFolderId, extract: opts?.extract, resumeId, onProgress: (loaded) => patch({ loaded }), onSent });
+      } else {
+        const fd = new FormData();
+        fd.append("file", file);
+        if (targetFolderId) fd.append("folderId", targetFolderId);
+        handle = xhrUpload(withBasePath("/api/files"), fd, (loaded) => patch({ loaded }), onSent);
+      }
+      // Küçük dosyada (xhrUpload) iptal yanıtı status 0 + "İptal edildi" döner; kullanıcı iptalini ayırt etmek için bayrak tutulur.
+      let userCancelled = false;
+      patch({ status: "sending", error: undefined, abort: () => { userCancelled = true; handle.abort(); }, retry: undefined });
+      const res = await handle.promise;
+      if (res.ok) patch({ status: "done", loaded: file.size, abort: undefined, retry: undefined });
+      else if (res.cancelled || userCancelled) patch({ status: "cancelled", abort: undefined, retry: () => void attempt() });
+      else patch({ status: "error", error: errorOf(res, t("toast.uploadFailed")), abort: undefined, retry: () => void attempt(res.resumeId) });
+      return res;
+    };
+    setUploads((list) => [...list, { id, name: file.name, size: file.size, loaded: 0, status: "sending" }]);
+    return attempt();
   }
 
   /** Boyutu bilinmeyen sunucu işlerini (ZIP hazırlama/çıkarma) panelde "işleniyor" satırı olarak gösterir. */
