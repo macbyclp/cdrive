@@ -6,9 +6,10 @@ import { canAccessFolder } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { softDeleteFolderRecursive } from "@/lib/trash";
+import { validFileName } from "@/lib/agent-upload";
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().max(255).transform((s) => s.trim()).refine((n) => validFileName(n) && n.length <= 191, "Geçersiz klasör adı (boş olamaz; / \\ ve kontrol karakterleri, \".\" ve \"..\" kullanılamaz; en çok 191 karakter)").optional(),
   parentId: z.string().nullable().optional(),
 });
 
