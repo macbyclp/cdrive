@@ -60,3 +60,16 @@ olarak yükler, uyarı yazar ve bağlantıyı *çakışma* durumuna alır; çöz
 - `GET /api/agent/files/{id}` → `{id, name, folderId, size, updatedAt, currentVersionId}` (VIEW)
 - `POST /api/agent/files/{id}/version` (multipart: `file`, `expectedVersionId?`) → `201 {id, name, versionId, size, updatedAt}` · `409 {error, currentVersionId}`
 - `POST /api/agent/upload` ve parçalı `…/uploads/{id}/complete` yanıtlarına `versionId` eklendi.
+
+## Masaüstü uygulaması (oturum çerezi)
+
+Windows masaüstü uygulaması (WebView2) erişim anahtarı yerine kullanıcının **oturum çerezleriyle** (`cdrive_*`) eşitler; aynı mantık (yetki, politika,
+kota, sürüm zinciri, kilit altında çakışma denetimi, denetim kaydı `Masaüstü eşitleme — vN: ad`) paylaşılır.
+
+- `GET /api/files/{id}/sync` → `200 {id, name, folderId, size, updatedAt, currentVersionId}` (VIEW; yok/çöpte/erişimsiz → 404)
+- `POST /api/files/{id}/sync` (multipart: `file`, `expectedVersionId?`) → `201 {id, name, versionId, size, updatedAt}`
+  - 404 erişimsiz/yok/çöpte · 403 yalnız görüntüleme · 400 boş/`file` yok · 413 çok büyük (200 MB; ayrıca yönetici dosya boyutu politikası) ·
+    411 `Content-Length` yok · 409 `{error, currentVersionId}` sürüm uyuşmazlığı (hiçbir şey yazılmaz) · 401 oturum yok.
+- Gerekli başlıklar: `Cookie: cdrive_session=…` (oturum çerezleri) ve çok parçalı gövde için `Content-Type: multipart/form-data; boundary=…` ile `Content-Length`.
+  CSRF/Origin denetimi yoktur (çerez `SameSite=Lax`); `POST /api/files` ile aynı biçimde yalnız çerez yeterlidir. Hız sınırı: kullanıcı başına dakikada 300 yükleme.
+- Bildirim (`AI_UPLOAD`) üretilmez.
