@@ -88,6 +88,15 @@ describe("taşıma yetkisi", () => {
     expect((await moveFile(owner, file.id, null)).status).toBe(200);
   });
 
+  it("sahip kendi öğesini EDIT yetkisi olduğu başkasının klasörüne taşıyabilir (200)", async () => {
+    const { owner, sub, file } = await setup();
+    const other = await user();
+    const theirs = await createTestFolder({ ownerId: other.id });
+    await prisma.folderPermission.create({ data: { folderId: theirs.id, userId: owner.id, permission: "EDIT" } });
+    expect((await moveFolder(owner, sub.id, theirs.id)).status).toBe(200);
+    expect((await moveFile(owner, file.id, theirs.id)).status).toBe(200);
+  });
+
   it("admin taşıyabilir (200)", async () => {
     const { sub, file } = await setup();
     const admin = await user("ADMIN");
