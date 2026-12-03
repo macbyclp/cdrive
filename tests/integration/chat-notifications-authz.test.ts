@@ -180,6 +180,15 @@ describe("sohbet okundu durumu", () => {
     expect(await prisma.chatReadState.count({ where: { userId: a.id } })).toBe(0);
     expect(await prisma.chatReadState.count({ where: { userId: b.id } })).toBe(1);
   });
+
+  it("olmayan kullanıcı veya erişilemeyen kanal için kayıt açmaz (404)", async () => {
+    const b = await user();
+    asUser(b);
+    const { POST } = await import("@/app/api/chat/read/route");
+    expect((await POST(json("http://x", "POST", { dmUserId: "yok-" + Date.now() }))).status).toBe(404);
+    expect((await POST(json("http://x", "POST", { channelId: "yok-" + Date.now() }))).status).toBe(404);
+    expect(await prisma.chatReadState.count({ where: { userId: b.id } })).toBe(0);
+  });
 });
 
 describe("bildirimler", () => {
