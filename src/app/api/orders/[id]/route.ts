@@ -71,6 +71,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!existing) return NextResponse.json({ error: "Sipariş bulunamadı" }, { status: 404 });
 
     const body = patchSchema.parse(await req.json());
+    // Boş gövde ({}) hiçbir şey değiştirmez; yine de updatedById yazılmasın.
+    if (Object.values(body).every((v) => v === undefined)) {
+      return NextResponse.json({ error: "Güncellenecek alan yok" }, { status: 400 });
+    }
     const wantsStatusChange = body.status !== undefined || body.accountingNote !== undefined;
     const wantsStockUpdate = body.stockUpdates !== undefined;
     // Ekler ayrı tutuluyor: muhasebe onay/fatura sürecinde (durum ne olursa olsun) resmi
