@@ -125,6 +125,16 @@ describe("GET/PATCH/DELETE /api/files/[id]", () => {
     expect((await prisma.file.findUniqueOrThrow({ where: { id: file.id } })).name).toBe("yeni-ad.txt");
   });
 
+  it("PATCH: çöpteki dosya yeniden adlandırılamaz/taşınamaz (404)", async () => {
+    const owner = await user();
+    const { file } = await twoVersionFile(owner.id);
+    await prisma.file.update({ where: { id: file.id }, data: { deletedAt: new Date() } });
+    asUser(owner);
+    const res = await (await routes.file()).PATCH(json("PATCH", `/api/files/${file.id}`, { name: "yeni.txt" }), ctx({ id: file.id }));
+    expect(res.status).toBe(404);
+    expect((await prisma.file.findUniqueOrThrow({ where: { id: file.id } })).name).toBe(file.name);
+  });
+
   it("PATCH: EDIT yetkisi olmayan hedef klasöre taşıma 403 (dosya yerinde kalır); yetkili klasöre taşıma çalışır", async () => {
     const owner = await user();
     const editor = await user();
@@ -299,6 +309,39 @@ describe("/api/files/[id]/versions (liste, diff, geri yükleme, silme)", () => {
     expect(await prisma.fileVersion.count({ where: { fileId: file.id } })).toBe(2);
     expect(await used(owner.id)).toBe(usedBefore);
     expect(usedBefore).toBe(17n);
+  });
+
+  it("restore: arama metni (searchText) geri yüklenen sürümden yeniden üretilir", async () => {
+    const owner = await user();
+    const created = await createFileFromBuffer({
+      name: `${testTag()}.txt`,
+      mimeType: "text/plain",
+      folderId: null,
+      ownerId: owner.id,
+      buffer: Buffer.from("alfa"),
+    });
+    await saveNewFileVersion(created, Buffer.from("beta"), owner.id);
+    const versions = await prisma.fileVersion.findMany({ where: { fileId: created.id }, orderBy: { versionNo: "asc" } });
+    expect((await prisma.file.findUniqueOrThrow({ where: { id: created.id } })).searchText).toContain("beta");
+
+    asUser(owner);
+    const res = await (await routes.restore()).POST(json("POST", "/x"), ctx({ id: created.id, versionId: versions[0].id }));
+    expect(res.status).toBe(200);
+    const after = await prisma.file.findUniqueOrThrow({ where: { id: created.id } });
+    expect(after.searchText).toContain("alfa");
+    expect(after.searchText).not.toContain("beta");
+  });
+
+  it("çöpteki dosyada restore ve diff 404 döner (durum değişmez)", async () => {
+    const owner = await user();
+    const { file, v1, v2 } = await twoVersionFile(owner.id);
+    await prisma.file.update({ where: { id: file.id }, data: { deletedAt: new Date() } });
+    asUser(owner);
+    const restoreRes = await (await routes.restore()).POST(json("POST", "/x"), ctx({ id: file.id, versionId: v1.id }));
+    expect(restoreRes.status).toBe(404);
+    expect((await prisma.file.findUniqueOrThrow({ where: { id: file.id } })).currentVersionId).toBe(v2.id);
+    const diffRes = await (await routes.diff()).GET(json("GET", `/x?against=${v1.id}`), ctx({ id: file.id, versionId: v2.id }));
+    expect(diffRes.status).toBe(404);
   });
 
   it("IDOR: başka dosyanın sürüm id'si bu dosyanın URL'siyle geri yüklenemez/silinemez/diff'lenemez", async () => {

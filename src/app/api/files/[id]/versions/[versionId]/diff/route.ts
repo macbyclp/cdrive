@@ -28,6 +28,9 @@ export async function GET(
     const ok = await canAccessFile(user, id, "VIEW");
     if (!ok) return NextResponse.json({ error: "Bu dosyaya erişiminiz yok" }, { status: 403 });
 
+    const fileRow = await prisma.file.findUnique({ where: { id }, select: { deletedAt: true } });
+    if (!fileRow || fileRow.deletedAt) return NextResponse.json({ error: "Dosya bulunamadı" }, { status: 404 });
+
     const { searchParams } = new URL(req.url);
     const against = searchParams.get("against");
     if (!against) return NextResponse.json({ error: "\"against\" versiyon id'si gerekli" }, { status: 400 });
