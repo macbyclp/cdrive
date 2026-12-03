@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 
 /** "rapor.pdf" → ["rapor", ".pdf"]; uzantısız veya nokta ile başlayan adlarda uzantı boş. */
@@ -12,14 +13,25 @@ export function copyNameFor(name: string): string {
   return `${stem} (kopya)${ext}`;
 }
 
+/** Sıralı " (n)" denemesi için üst sınır; aşılırsa kısa rastgele sonek eklenir (sonsuz döngü / DB'yi yormama). */
+export const FREE_NAME_MAX_TRIES = 1000;
+
 /**
  * `exists` doğru döndükçe "ad (2).ext", "ad (3).ext" ... dener ve ilk boş adı döner.
+ * En çok FREE_NAME_MAX_TRIES denemeden sonra "ad (xxxxxxxx).ext" biçiminde rastgele sonek kullanır.
+ * `withExt: false` ise (klasör adları) son noktadan sonrası uzantı sayılmaz.
  * Saf fonksiyon — veritabanı kontrolü çağırandan gelir (bkz. uniqueFileName).
  */
-export async function firstFreeName(baseName: string, exists: (name: string) => Promise<boolean>): Promise<string> {
-  const [stem, ext] = splitExt(baseName);
+export async function firstFreeName(baseName: string, exists: (name: string) => Promise<boolean>, opts: { withExt?: boolean } = {}): Promise<string> {
+  const [stem, ext] = opts.withExt === false ? [baseName, ""] : splitExt(baseName);
   let name = baseName;
-  for (let n = 2; await exists(name); n++) name = `${stem} (${n})${ext}`;
+  for (let n = 2; await exists(name); n++) {
+    if (n > FREE_NAME_MAX_TRIES) {
+      name = `${stem} (${randomUUID().slice(0, 8)})${ext}`;
+      break;
+    }
+    name = `${stem} (${n})${ext}`;
+  }
   return name;
 }
 
