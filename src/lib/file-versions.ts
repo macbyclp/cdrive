@@ -71,7 +71,7 @@ export async function createFileFromKey(input: NewFileFromKeyInput) {
 /**
  * Var olan bir dosyaya yeni bir versiyon ekler (diske yazar, FileVersion oluşturur,
  * currentVersionId + kota muhasebesini günceller). `POST /api/files` (yeniden
- * yükleme ile versiyonlama), zip-upload ve OnlyOffice kaydetme callback'i tarafından ortak
+ * yükleme ile versiyonlama), ZIP çıkarma (parçalı yükleme yolu da FromKey varyantını kullanır) ve OnlyOffice kaydetme callback'i tarafından ortak
  * kullanılır. Yeni sürümün TAM boyutu sahibin kotasına eklenir (eski sürümler de sayıldığı için).
  */
 export async function saveNewFileVersion(
