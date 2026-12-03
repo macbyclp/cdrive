@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -8,7 +9,7 @@ import { errorResponse } from "@/lib/api-helpers";
 import { softDeleteFolderRecursive } from "@/lib/trash";
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().min(1).max(NAME_MAX_LEN).optional(),
   parentId: z.string().nullable().optional(),
 });
 

@@ -19,6 +19,7 @@ import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { logAudit } from "@/lib/audit";
 import { moveIntoStorage, uploadsDir } from "@/lib/storage";
 import { validFileName } from "@/lib/agent-upload";
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 
 // ZIP bombası koruması: girdi sayısı, ilan edilen + GERÇEK açılmış toplam boyut ve sıkıştırma oranı sınırlıdır.
 export const ZIP_MAX_ENTRIES = Number(process.env.ZIP_MAX_ENTRIES || 20000);
@@ -26,14 +27,14 @@ export const ZIP_MAX_TOTAL_BYTES = Number(process.env.ZIP_MAX_TOTAL_BYTES || 20 
 export const ZIP_MAX_RATIO = 200;
 const SEARCH_TEXT_MAX_BYTES = 25 * 1024 * 1024;
 
-const SEGMENT_MAX_LEN = 200; // validFileName ile aynı üst sınır
+const SEGMENT_MAX_LEN = NAME_MAX_LEN; // validFileName ile aynı üst sınır (VARCHAR(191))
 const SEGMENT_EXT_MAX_LEN = 20;
 const SEGMENT_FORBIDDEN = String.fromCharCode(92) + '/:*?"<>|';
 
 /**
  * Zip içindeki tek bir yol parçasını (dosya ya da klasör adı) güvenli ada çevirir; kurtarılamazsa null (girdi atlanır).
  * Temizleme: kontrol karakterleri silinir, Windows'ta yasaklı karakterler (\ / : * ? " < > |) "_" olur, baştaki/sondaki
- * boşluk ile sondaki nokta/boşluklar atılır, 200 karakteri aşan ad uzantı korunarak kısaltılır. Türkçe harfler korunur.
+ * boşluk ile sondaki nokta/boşluklar atılır, 191 karakteri aşan ad uzantı korunarak kısaltılır. Türkçe harfler korunur.
  * Sonuç her zaman validFileName'den geçer; ".", ".." ve boş ad reddedilir.
  */
 export function sanitizeZipSegment(raw: string): string | null {

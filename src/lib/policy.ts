@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { prisma } from "@/lib/prisma";
 import { formatBytes } from "@/lib/access";
 
@@ -7,6 +8,8 @@ class PolicyError extends Error {
 
 /** Admin panelinden ayarlanan dosya türü/boyutu politikalarını kontrol eder; ihlalde fırlatır. */
 export async function assertFilePolicy(fileName: string, size: bigint) {
+  // Tüm dosya yazma yolları buradan geçer: VARCHAR(191) aşımı DB hatası (500) yerine 400 olsun.
+  if (fileName.length > NAME_MAX_LEN) throw new PolicyError(`Dosya adı en çok ${NAME_MAX_LEN} karakter olabilir.`);
   const settings = await prisma.systemSettings.findUnique({ where: { id: 1 } });
   if (!settings) return;
 

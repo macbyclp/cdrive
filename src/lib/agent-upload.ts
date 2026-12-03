@@ -1,6 +1,7 @@
 // Yapay zekâ aracının kullanıcı adına yüklediği dosya: normal yüklemeyle AYNI kurallar (klasör yetkisi, politika, kota,
 // aynı adlıysa yeni sürüm, denetim kaydı) + kullanıcıya "AI_UPLOAD" bildirimi (masaüstü uygulaması bunu tepsi balonuna çevirir).
 
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertQuota, canAccessFile, canAccessFolder } from "@/lib/access";
@@ -24,9 +25,11 @@ export const MAX_AGENT_UPLOAD_BYTES = (Number(process.env.AGENT_MAX_UPLOAD_MB) >
 // Dosya adında yol ayırıcı, Windows'ta yasak karakterler ve kontrol karakterleri olamaz.
 const FORBIDDEN_CHARS = String.fromCharCode(92) + "/:*?" + String.fromCharCode(34) + "<>|";
 
+export { NAME_MAX_LEN };
+
 export function validFileName(name: string): boolean {
   const n = name.trim();
-  if (!n || n.length > 200 || n === "." || n === "..") return false;
+  if (!n || name.length > NAME_MAX_LEN || n === "." || n === "..") return false;
   for (const ch of n) {
     if (FORBIDDEN_CHARS.includes(ch) || ch.charCodeAt(0) < 32) return false;
   }

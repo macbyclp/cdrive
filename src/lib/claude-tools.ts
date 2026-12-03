@@ -1,6 +1,7 @@
 // Claude yardımcısının kullandığı araçlar. HER araç, sohbeti başlatan kullanıcının yetkileriyle çalışır
 // (canAccessFolder/canAccessFile/collectVisibleFiles) — Claude kullanıcının göremediği bir şeyi göremez.
 
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import type { Prisma, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canAccessFile, canAccessFolder, collectVisibleFiles } from "@/lib/access";
@@ -134,7 +135,7 @@ const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/;
 
 export async function toolProposeNewFile(user: User, input: { name: string; content: string; folderId?: string | null; summary?: string }) {
   const name = input.name.trim();
-  if (!name || name.length > 200 || BAD_NAME.test(name) || name === "." || name === "..") throw new ToolError("Geçersiz dosya adı");
+  if (!name || name.length > NAME_MAX_LEN || BAD_NAME.test(name) || name === "." || name === "..") throw new ToolError("Geçersiz dosya adı");
   if (!isEditableText(name)) throw new ToolError("Yalnızca düz metin dosyaları (txt, md, csv, json, html…) oluşturulabilir");
   if (input.content.length > MAX_PROPOSAL_CHARS) throw new ToolError("Öneri çok büyük");
   const folderId = input.folderId ?? null;

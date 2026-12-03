@@ -1,3 +1,4 @@
+import { NAME_MAX_LEN } from "@/lib/name-limits";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -102,7 +103,7 @@ export async function GET(req: Request) {
   }
 }
 
-const createSchema = z.object({ name: z.string().min(1).max(255), parentId: z.string().nullable().optional() });
+const createSchema = z.object({ name: z.string().min(1).max(NAME_MAX_LEN), parentId: z.string().nullable().optional() });
 
 export async function POST(req: Request) {
   try {
