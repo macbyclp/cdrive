@@ -36,6 +36,9 @@ export async function GET(req: Request) {
     if (parentId) {
       const ok = await canAccessFolder(user, parentId, "VIEW");
       if (!ok) return NextResponse.json({ error: "Bu klasöre erişiminiz yok" }, { status: 403 });
+      // Çöp kutusundaki (ya da var olmayan) klasörün içeriği listelenmez.
+      const parentFolder = await prisma.folder.findUnique({ where: { id: parentId }, select: { deletedAt: true } });
+      if (!parentFolder || parentFolder.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
 
       const [folders, files] = await Promise.all([
         prisma.folder.findMany({
@@ -116,6 +119,8 @@ export async function POST(req: Request) {
     }
 
     const parent = parentId ? await prisma.folder.findUnique({ where: { id: parentId } }) : null;
+    // Çöp kutusundaki / var olmayan klasörün içine yeni klasör açılmaz (görünmez "yetim" kayıt olurdu).
+    if (parentId && (!parent || parent.deletedAt)) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
 
     const folder = await prisma.folder.create({
       data: {
