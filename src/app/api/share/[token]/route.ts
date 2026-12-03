@@ -4,7 +4,7 @@ import { serveStoredFile } from "@/lib/http-range";
 import { verifyPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
-import { shareLinkStatus, makeShareProof, verifyShareProof, readCookie, shareProofCookieName, SHARE_PROOF_TTL_S } from "@/lib/share";
+import { shareLinkStatus, isRangeContinuation, makeShareProof, verifyShareProof, readCookie, shareProofCookieName, SHARE_PROOF_TTL_S } from "@/lib/share";
 import { errorResponse, clientIp } from "@/lib/api-helpers";
 import { contentDisposition } from "@/lib/download-names";
 
@@ -40,7 +40,7 @@ async function serve(req: Request, token: string, password: string) {
     // "Devam" yalnız bu bağlantı için daha önce verilmiş imzalı kanıt çerezi varsa geçerlidir;
     // Range başlığının biçimi tek başına yeterli değil (limit aşımı).
     const hasProof = !!link && verifyShareProof(link.id, readCookie(req.headers.get("cookie"), shareProofCookieName(link.id)));
-    const isContinuation = !!rangeHeader && !/^bytes=0-/.test(rangeHeader) && hasProof;
+    const isContinuation = hasProof && isRangeContinuation(rangeHeader);
     let gate = shareLinkStatus(link);
     // İndirme limiti dolduktan sonra, İLK isteğin devamı olan Range istekleri (ör. medya arama) reddedilmez.
     if (!gate.ok && gate.reason === "limit" && isContinuation) gate = { ok: true };
