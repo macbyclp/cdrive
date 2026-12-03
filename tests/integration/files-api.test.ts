@@ -143,7 +143,9 @@ describe("GET/PATCH/DELETE /api/files/[id]", () => {
     const foreign = await createTestFolder({ ownerId: owner.id });
     const viewOnly = await createTestFolder({ ownerId: owner.id });
     await prisma.folderPermission.create({ data: { folderId: viewOnly.id, userId: editor.id, permission: "VIEW" } });
-    const mine = await createTestFolder({ ownerId: editor.id });
+    // Sahibin klasörü, editörün EDIT yetkisiyle (kendi klasörüne taşıma ayrı bir kuralla kısıtlı: move-authz).
+    const mine = await createTestFolder({ ownerId: owner.id });
+    await prisma.folderPermission.create({ data: { folderId: mine.id, userId: editor.id, permission: "EDIT" } });
 
     asUser(editor);
     const { PATCH } = await routes.file();
