@@ -22,12 +22,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     const body = patchSchema.parse(await req.json());
 
+    // Çöp kutusundaki (ya da var olmayan — ADMIN için yetki kontrolü geçer) klasör yeniden adlandırılamaz/taşınamaz.
+    const existing = await prisma.folder.findUnique({ where: { id }, select: { deletedAt: true } });
+    if (!existing || existing.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
+
     if (body.parentId !== undefined && body.parentId !== null) {
       if (body.parentId === id) {
         return NextResponse.json({ error: "Bir klasör kendi içine taşınamaz" }, { status: 400 });
       }
       const destOk = await canAccessFolder(user, body.parentId, "EDIT");
       if (!destOk) return NextResponse.json({ error: "Hedef klasörde yetkiniz yok" }, { status: 403 });
+      const dest = await prisma.folder.findUnique({ where: { id: body.parentId }, select: { deletedAt: true } });
+      if (!dest || dest.deletedAt) return NextResponse.json({ error: "Hedef klasör bulunamadı" }, { status: 404 });
       if (await isDescendant(id, body.parentId)) {
         return NextResponse.json({ error: "Bir klasör kendi alt klasörüne taşınamaz" }, { status: 400 });
       }
