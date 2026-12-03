@@ -121,7 +121,7 @@ function ProposalCard({ id, onApplied }: { id: string; onApplied: () => void }) 
 
   if (error && !p) {
     return (
-      <div className="rounded-xl border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", color: "var(--danger)" }}>
+      <div role="alert" className="rounded-xl border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", color: "var(--danger)" }}>
         {error}
       </div>
     );
@@ -159,7 +159,7 @@ function ProposalCard({ id, onApplied }: { id: string; onApplied: () => void }) 
         </div>
       )}
 
-      <button type="button" className="btn-ghost mt-2 !px-2 !py-1 text-xs" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn-ghost mt-2 !px-2 !py-1 text-xs" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {open ? t("hideDiff") : t("showDiff")}
       </button>
       {open && (
@@ -185,16 +185,16 @@ function ProposalCard({ id, onApplied }: { id: string; onApplied: () => void }) 
       )}
 
       {error && (
-        <div className="mt-2 text-xs" style={{ color: "var(--danger)" }}>
+        <div role="alert" className="mt-2 text-xs" style={{ color: "var(--danger)" }}>
           {error}
         </div>
       )}
       {p.status === "PENDING" && (
         <div className="mt-3 flex gap-2">
-          <button type="button" className="btn-primary !px-3 !py-1.5 text-xs" disabled={busy || p.stale} onClick={() => decide("apply")}>
+          <button type="button" className="btn-primary !px-3 !py-1.5 text-xs" disabled={busy || p.stale} aria-busy={busy} aria-label={t("applyNamed", { name: p.name })} onClick={() => decide("apply")}>
             {t("apply")}
           </button>
-          <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={busy} onClick={() => decide("reject")}>
+          <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={busy} aria-label={t("rejectNamed", { name: p.name })} onClick={() => decide("reject")}>
             {t("reject")}
           </button>
         </div>
@@ -316,6 +316,21 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
     persist();
   };
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  // Açılışta odağı mesaj kutusuna al; kapanınca odağı paneli açan öğeye geri ver.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    inputRef.current?.focus();
+    return () => {
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, []);
+  // Claude yapılandırılmamışsa mesaj kutusu devre dışıdır; odak panelde kalsın (Escape çalışsın).
+  useEffect(() => {
+    if (configured === false) panelRef.current?.focus();
+  }, [configured]);
   const messagesRef = useRef(messages);
 
   useEffect(() => {
@@ -341,7 +356,7 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
         setReason(d.reason ?? null);
       })
       .catch(() => !cancelled && setConfigured(false));
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
     document.addEventListener("keydown", onKey);
     return () => {
       cancelled = true;
@@ -476,7 +491,9 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
         style={{ background: "rgb(8 10 14 / 0.32)" }}
       />
       <section
-        className="glass-strong absolute inset-x-0 bottom-0 top-10 flex flex-col overflow-hidden rounded-t-[1.9rem] border sm:inset-0 sm:rounded-[1.9rem]"
+        ref={panelRef}
+        tabIndex={-1}
+        className="glass-strong absolute inset-x-0 bottom-0 top-10 flex flex-col overflow-hidden rounded-t-[1.9rem] border outline-none sm:inset-0 sm:rounded-[1.9rem]"
         style={{ borderColor: "var(--glass-line)", paddingBottom: "var(--safe-bottom)" }}
       >
         <header className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
@@ -490,14 +507,21 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
               {t("newChat")}
             </button>
             <button type="button" className="btn-ghost" onClick={onClose} aria-label={t("close")}>
-              ✕
+              <span aria-hidden="true">✕</span>
             </button>
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        <div
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions text"
+          aria-busy={busy}
+          aria-label={t("messagesLabel")}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3"
+        >
           {configured === false && (
-            <p className="rounded-2xl p-3 text-sm" style={{ background: "var(--surface-muted)", color: "var(--text-secondary)" }}>
+            <p role="status" className="rounded-2xl p-3 text-sm" style={{ background: "var(--surface-muted)", color: "var(--text-secondary)" }}>
               {t(reason === "disabled" ? "disabled" : reason === "role" ? "roleDenied" : reason === "quota" ? "quotaReached" : "notConfigured")}
             </p>
           )}
@@ -554,7 +578,7 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
                       <ProposalCard key={pid} id={pid} onApplied={filesChanged} />
                     ))}
                     {m.error && (
-                      <div className="rounded-xl px-3 py-2 text-xs" style={{ background: "var(--surface-muted)", color: "var(--danger)" }}>
+                      <div role="alert" className="rounded-xl px-3 py-2 text-xs" style={{ background: "var(--surface-muted)", color: "var(--danger)" }}>
                         {m.error}
                       </div>
                     )}
@@ -575,6 +599,8 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
           }}
         >
           <textarea
+            ref={inputRef}
+            aria-label={t("inputLabel")}
             className="input !rounded-2xl"
             rows={1}
             style={{ resize: "none", maxHeight: "8rem" }}
@@ -588,18 +614,18 @@ export default function ClaudePanel({ userId, onClose }: { userId: string; onClo
               e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }
             }}
           />
           {busy ? (
-            <button type="button" className="btn-secondary" onClick={stop}>
+            <button type="button" className="btn-secondary" onClick={stop} aria-label={t("stop")}>
               {t("stop")}
             </button>
           ) : (
-            <button type="submit" className="btn-primary" disabled={!input.trim() || configured === false}>
+            <button type="submit" className="btn-primary" aria-label={t("send")} disabled={!input.trim() || configured === false}>
               {t("send")}
             </button>
           )}
