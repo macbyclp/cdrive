@@ -59,13 +59,32 @@ export async function sendMailOrThrow(opts: { to: string; subject: string; text:
   const config = await getSmtpConfig();
   if (!config) throw new Error("SMTP yapılandırılmamış");
   const transport = getTransport(config);
-  await transport.sendMail({
+  await transport.sendMail(buildMailOptions(config, opts));
+}
+
+/**
+ * Alıcı savunma katmanı: tek, düz bir e-posta adresi (string) olmalı — dizi/iç içe dizi,
+ * virgül/noktalı virgül ile çoklu adres, başlık enjeksiyonu (CR/LF) ve "Ad <adres>" biçimi
+ * reddedilir. Çağıranlar zaten zod ile doğruluyor; bu, nodemailer adres ayrıştırıcısına
+ * güvenilmeyen/biçimsiz girdi ulaşmasını engelleyen ikinci kattır.
+ */
+const SINGLE_ADDRESS = /^[^\s@<>,;:"()[\]\\]+@[^\s@<>,;:"()[\]\\]+$/;
+export function assertSingleRecipient(to: unknown): string {
+  if (typeof to !== "string") throw new Error("Geçersiz alıcı");
+  const addr = to.trim();
+  if (addr.length === 0 || addr.length > 254 || !SINGLE_ADDRESS.test(addr)) throw new Error("Geçersiz alıcı");
+  return addr;
+}
+
+/** sendMail'e verilecek seçenekleri üretir (ağ yok; birim testlerde jsonTransport ile doğrulanır). */
+export function buildMailOptions(config: Pick<SmtpConfig, "from">, opts: { to: string; subject: string; text: string; html?: string }) {
+  return {
     from: config.from ?? undefined,
-    to: opts.to,
+    to: assertSingleRecipient(opts.to),
     subject: opts.subject,
     text: opts.text,
     html: opts.html,
-  });
+  };
 }
 
 /**
