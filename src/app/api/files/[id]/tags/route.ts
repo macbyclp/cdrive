@@ -15,6 +15,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!ok) return NextResponse.json({ error: "Yetkiniz yok" }, { status: 403 });
 
     const { tagId } = schema.parse(await req.json());
+    // Olmayan etiket id'si FK hatasıyla 500 döndürmesin.
+    if (!(await prisma.tag.findUnique({ where: { id: tagId }, select: { id: true } }))) {
+      return NextResponse.json({ error: "Etiket bulunamadı" }, { status: 404 });
+    }
     await prisma.fileTag.upsert({
       where: { tagId_fileId: { tagId, fileId: id } },
       create: { tagId, fileId: id },
