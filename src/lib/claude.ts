@@ -56,6 +56,8 @@ function xmlText(xml: string, paragraphTag: string): string {
 function zipEntryText(zip: AdmZip, entryName: string, maxBytes = 20 * 1024 * 1024): string | null {
   const entry = zip.getEntry(entryName);
   if (!entry || entry.header.size > maxBytes) return null;
+  // Boyutu 0 ilan edip sıkıştırılmış verisi olan girdi bomba olabilir (bildirilen boyut sınırını atlatır).
+  if (entry.header.size === 0 && entry.header.compressedSize > 0) return null;
   return zip.readAsText(entry);
 }
 

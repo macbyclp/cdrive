@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/auth";
+import { requireUser, verifyPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { DEFAULT_TOKEN_DAYS, MAX_TOKEN_DAYS, createApiToken } from "@/lib/agent-token";
@@ -36,6 +36,7 @@ export async function GET() {
 const postSchema = z.object({
   name: z.string().trim().min(1).max(60),
   days: z.number().int().min(1).max(MAX_TOKEN_DAYS).optional(),
+  currentPassword: z.string().min(1).max(200),
 });
 
 export async function POST(req: Request) {
@@ -43,7 +44,11 @@ export async function POST(req: Request) {
     const user = await requireUser();
     const limited = limitOr429("api-token-create", user.id, 10, 3_600_000);
     if (limited) return limited;
-    const { name, days } = postSchema.parse(await req.json());
+    const { name, days, currentPassword } = postSchema.parse(await req.json());
+    // Uzun ömürlü anahtar yalnız şifreyi bilen kişiye verilir: çalınmış bir oturum çereziyle kalıcı erişim kurulamasın.
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      return NextResponse.json({ error: "Mevcut şifre hatalı" }, { status: 401 });
+    }
     const { token, row } = await createApiToken(user.id, name, days ?? DEFAULT_TOKEN_DAYS);
     await logAudit({ userId: user.id, action: "SETTINGS_UPDATE", detail: `Yapay zekâ erişim anahtarı oluşturuldu: ${row.name}` });
     // Anahtarın tamamı YALNIZCA bu yanıtta döner.

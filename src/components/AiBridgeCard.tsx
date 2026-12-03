@@ -37,6 +37,7 @@ export default function AiBridgeCard() {
   const [tokens, setTokens] = useState<TokenRow[]>([]);
   const [name, setName] = useState("Claude Code");
   const [days, setDays] = useState(90);
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export default function AiBridgeCard() {
     const res = await fetch(withBasePath("/api/account/tokens"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, days }),
+      body: JSON.stringify({ name, days, currentPassword: password }),
     });
     setBusy(false);
     const d = await res.json().catch(() => ({}));
@@ -64,6 +65,7 @@ export default function AiBridgeCard() {
       setError(d.error ?? "Anahtar oluşturulamadı");
       return;
     }
+    setPassword("");
     setFresh(d.token);
     load();
   }
@@ -108,7 +110,18 @@ export default function AiBridgeCard() {
             <option value={365}>1 yıl</option>
           </select>
         </label>
-        <button className="btn-primary" disabled={busy || !name.trim()}>
+        <label className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          Mevcut şifre
+          <input
+            required
+            type="password"
+            autoComplete="current-password"
+            className="input mt-1"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <button className="btn-primary" disabled={busy || !name.trim() || !password}>
           Anahtar oluştur
         </button>
       </form>

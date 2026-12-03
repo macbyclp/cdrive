@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { revokeApiTokensQuery } from "@/lib/agent-token";
 import { requireRole, hashPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
@@ -41,6 +42,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // Admin şifre sıfırladıysa hedef kullanıcının tüm açık oturumları kapanır.
     if (body.password) {
       await prisma.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await revokeApiTokensQuery(id);
     }
     await logAudit({
       userId: admin.id,

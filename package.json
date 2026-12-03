@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
-    "adm-zip": "^0.6.0",
+    "adm-zip": "^0.6.1",
     "archiver": "^8.0.0",
     "bcryptjs": "^3.0.3",
     "diff": "^9.0.0",
@@ -25,7 +25,7 @@
     "jose": "^6.2.9",
     "leaflet": "^1.9.4",
     "mime-types": "^3.0.2",
-    "next": "16.3.1",
+    "next": "^16.5.0",
     "next-intl": "^4.14.7",
     "nodemailer": "^9.0.5",
     "pdfjs-dist": "^6.2.108",
@@ -38,7 +38,7 @@
     "tesseract.js": "^7.0.0",
     "uuid": "^14.0.1",
     "yauzl": "^3.4.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -60,7 +60,7 @@
     "@vitest/coverage-v8": "^4.1.10",
     "dotenv": "^17.4.2",
     "eslint": "^9",
-    "eslint-config-next": "16.3.1",
+    "eslint-config-next": "^16.5.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.10"

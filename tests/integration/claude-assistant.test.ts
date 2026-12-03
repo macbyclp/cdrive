@@ -194,6 +194,26 @@ describe("öneri uygulama / reddetme uç noktası", () => {
     expect(await prisma.fileVersion.count({ where: { fileId: f.id } })).toBe(1);
   });
 
+  it("öneri ayrıntısı, dosyaya erişimi kalmayan kullanıcıya güncel içeriği VERMEZ", async () => {
+    const owner = await user();
+    const editor = await user();
+    const f = await file(owner, "gizli.txt", "ilk içerik");
+    const perm = await prisma.filePermission.create({ data: { fileId: f.id, userId: editor.id, permission: "EDIT" } });
+    const { proposalId } = await toolProposeEdit(editor, { fileId: f.id, content: "öneri" });
+    asUser(editor);
+    const { GET } = await import("@/app/api/claude/proposals/[id]/route");
+    const get = () => GET(new Request("http://x"), { params: Promise.resolve({ id: proposalId }) });
+    expect((await (await get()).json()).oldText).toBe("ilk içerik");
+    await prisma.filePermission.delete({ where: { id: perm.id } });
+    const { saveNewFileVersion } = await import("@/lib/file-versions");
+    await saveNewFileVersion(f, Buffer.from("izin kaldırıldıktan sonra yazılan gizli metin"), owner.id);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.oldText).toBeNull();
+    expect(JSON.stringify(body)).not.toContain("gizli metin");
+  });
+
   it("başkasının önerisi görülemez/uygulanamaz (404)", async () => {
     const a = await user();
     const b = await user();

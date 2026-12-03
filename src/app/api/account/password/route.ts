@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser, hashPassword, verifyPassword, getSession } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
+import { revokeApiTokensQuery } from "@/lib/agent-token";
 
 const schema = z.object({
   currentPassword: z.string().min(1),
@@ -27,6 +28,8 @@ export async function POST(req: Request) {
       where: { userId: user.id, revokedAt: null, ...(current?.sessionId ? { id: { not: current.sessionId } } : {}) },
       data: { revokedAt: new Date() },
     });
+    // Yapay zekâ erişim anahtarları da iptal edilir (oturumdan bağımsız uzun ömürlü kimlik bilgisi).
+    await revokeApiTokensQuery(user.id);
     await logAudit({ userId: user.id, action: "PASSWORD_CHANGE" });
     return NextResponse.json({ ok: true });
   } catch (err) {

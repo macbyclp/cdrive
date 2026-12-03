@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { revokeApiTokensQuery } from "@/lib/agent-token";
 import { hashPassword } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
       // Güvenlik: şifre sıfırlanınca TÜM açık oturumlar iptal edilir — hesap ele
       // geçirilmişse saldırganın oturumu da bu sıfırlamayla düşer.
       prisma.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+      // Yapay zekâ erişim anahtarları da düşer (saldırganın ürettiği anahtar sıfırlamadan sonra çalışmasın).
+      revokeApiTokensQuery(user.id),
     ]);
 
     await logAudit({ userId: user.id, action: "PASSWORD_CHANGE", detail: "Şifremi unuttum akışıyla sıfırlandı", ip });

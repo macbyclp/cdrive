@@ -163,3 +163,59 @@ describe("yükleme", () => {
     expect(await prisma.notification.count({ where: { userId: u.id, type: "AI_UPLOAD" } })).toBe(0);
   });
 });
+
+describe("anahtar yaşam döngüsü: şifreye bağlı", () => {
+  // Route'lar oturumu requireUser/getSession ile okur; burada test kullanıcısına sabitlenir.
+  function asUser(id: string) {
+    vi.resetModules();
+    vi.doMock("@/lib/auth", async (orig) => ({
+      ...(await orig<typeof import("@/lib/auth")>()),
+      requireUser: async () => prisma.user.findUniqueOrThrow({ where: { id } }),
+      getSession: async () => null,
+    }));
+  }
+  afterEach(() => {
+    vi.doUnmock("@/lib/auth");
+    vi.resetModules();
+  });
+
+  async function userWithPassword(pw: string) {
+    const u = await user();
+    const { hashPassword } = await import("@/lib/auth");
+    return prisma.user.update({ where: { id: u.id }, data: { passwordHash: await hashPassword(pw) } });
+  }
+  const json = (body: unknown) => new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("anahtar oluşturmak mevcut şifreyi ister (çalınmış oturum çereziyle kalıcı anahtar üretilemez)", async () => {
+    const u = await userWithPassword("dogru-sifre-123");
+    asUser(u.id);
+    const { POST } = await import("@/app/api/account/tokens/route");
+    expect((await POST(json({ name: "x" }))).status).toBe(400);
+    expect((await POST(json({ name: "x", currentPassword: "yanlis-sifre" }))).status).toBe(401);
+    expect(await prisma.apiToken.count({ where: { userId: u.id } })).toBe(0);
+    const ok = await POST(json({ name: "x", currentPassword: "dogru-sifre-123" }));
+    expect(ok.status).toBe(201);
+    expect((await ok.json()).token).toMatch(/^cdrv_/);
+  });
+
+  it("şifre değişince tüm anahtarlar iptal olur", async () => {
+    const u = await userWithPassword("eski-sifre-123");
+    const a = await createApiToken(u.id, "a");
+    const b = await createApiToken(u.id, "b");
+    asUser(u.id);
+    const { POST } = await import("@/app/api/account/password/route");
+    expect((await POST(json({ currentPassword: "eski-sifre-123", newPassword: "yeni-sifre-456" }))).status).toBe(200);
+    await expect(authenticateAgent(req(a.token))).rejects.toMatchObject({ status: 401 });
+    await expect(authenticateAgent(req(b.token))).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("şifre değişimi başka kullanıcının anahtarına dokunmaz", async () => {
+    const u = await userWithPassword("eski-sifre-123");
+    const other = await user();
+    const t = await createApiToken(other.id, "baskasi");
+    asUser(u.id);
+    const { POST } = await import("@/app/api/account/password/route");
+    expect((await POST(json({ currentPassword: "eski-sifre-123", newPassword: "yeni-sifre-456" }))).status).toBe(200);
+    expect((await authenticateAgent(req(t.token))).user.id).toBe(other.id);
+  });
+});

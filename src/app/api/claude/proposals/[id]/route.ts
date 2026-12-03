@@ -30,7 +30,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     let oldText: string | null = null;
     let stale = false;
-    if (p.kind === "edit" && p.fileId) {
+    // Mevcut içerik YALNIZCA kullanıcının dosyayı hâlâ görebildiği durumda döner (öneriden sonra izin kaldırılmış olabilir).
+    if (p.kind === "edit" && p.fileId && (await canAccessFile(user, p.fileId, "VIEW"))) {
       const file = await prisma.file.findUnique({ where: { id: p.fileId }, include: { currentVersion: true } });
       if (file?.currentVersion) {
         stale = file.currentVersion.id !== p.baseVersionId;
