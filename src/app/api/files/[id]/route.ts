@@ -88,6 +88,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       contentType: file.mimeType || "application/octet-stream",
       headers: {
         "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", file.name),
+        // Masaüstü çift yönlü eşitleme: indirilen baytların HANGİ sürüme ait olduğunu bilmesi gerekir
+        // (ayrı bir /sync sorgusu ile indirme arasında yeni sürüm gelirse yanlış kimlik kaydederdi).
+        "X-Cdrive-Version-Id": file.currentVersion.id,
       },
     });
   } catch (err) {
