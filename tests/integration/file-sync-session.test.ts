@@ -199,3 +199,19 @@ describe("GET /api/files/[id]/sync", () => {
     expect((await GET(new Request(`http://x/api/files/${f.id}/sync`), ctx(f.id))).status).toBe(404);
   });
 });
+
+describe("GET /api/files/[id] (masaüstü indirme)", () => {
+  it("indirilen içeriğin sürüm kimliğini X-Cdrive-Version-Id başlığıyla verir", async () => {
+    const owner = await user();
+    const f = await newFile(owner.id, "rapor.txt", "ilk");
+    asUser(owner);
+    const { POST } = await routes();
+    const up = await POST(await postReq(f.id, "bulutta değişti"), ctx(f.id));
+    const { versionId } = (await up.json()) as { versionId: string };
+    const { GET } = await import("@/app/api/files/[id]/route");
+    const res = await GET(new Request(`http://x/api/files/${f.id}`), ctx(f.id));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-cdrive-version-id")).toBe(versionId);
+    expect(Buffer.from(await res.arrayBuffer()).toString()).toBe("bulutta değişti");
+  });
+});
