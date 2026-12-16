@@ -47,7 +47,7 @@
     "@tailwindcss/postcss": "^4",
     "@types/adm-zip": "^0.5.8",
     "@types/archiver": "^8.0.0",
-    "@types/bcryptjs": "^2.4.6",
+    "@types/bcryptjs": "^3.0.0",
     "@types/diff": "^7.0.2",
     "@types/leaflet": "^1.9.22",
     "@types/mime-types": "^3.0.1",
