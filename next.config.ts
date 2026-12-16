@@ -28,7 +28,7 @@ const nextConfig: NextConfig = {
   // çalışma zamanında dinamik olarak çözümlemeye çalışıyor — Next'in bundler'ı bu
   // yolu paketleyince "Setting up fake worker failed: Cannot find module ..." ile
   // patlıyor; dışlanınca Node'un normal node_modules çözümlemesine bırakılıyor.
-  serverExternalPackages: ["pdfkit", "pdfjs-dist", "tesseract.js"],
+  serverExternalPackages: ["pdfkit", "pdfjs-dist", "tesseract.js", "web-push"],
   // src/lib/basePath.ts (istemci tarafı fetch/window.open/href sarmalayıcısı)
   // basePath'i process.env.NEXT_PUBLIC_BASE_PATH üzerinden okuyor — basePath
   // "NEXT_PUBLIC_" önekiyle başlamadığı için Next.js'in otomatik client-env
@@ -59,6 +59,13 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
           { key: "Strict-Transport-Security", value: "max-age=15552000; includeSubDomains" },
           { key: cspHeader, value: csp },
+        ],
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
         ],
       },
     ];

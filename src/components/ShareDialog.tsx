@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/ToastProvider";
+import FolderShareLinksSection from "@/components/FolderShareLinksSection";
 import { withBasePath } from "@/lib/basePath";
 
 type Grant = { id: string; permission: "VIEW" | "EDIT"; user: { id: string; name: string; email: string } };
@@ -27,11 +28,13 @@ export default function ShareDialog({
   targetType,
   targetId,
   targetName,
+  canEdit,
   onClose,
 }: {
   targetType: "file" | "folder";
   targetId: string;
   targetName: string;
+  canEdit?: boolean;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -177,7 +180,7 @@ export default function ShareDialog({
   return (
     <div className="dialog-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
       <div
-        className="dialog-panel w-full max-w-lg rounded-2xl border p-6"
+        className="dialog-panel max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-6"
         style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-lg)" }}
       >
         <div className="mb-5 flex items-start justify-between">
@@ -453,6 +456,9 @@ export default function ShareDialog({
                 })}
             </div>
           </div>
+        )}
+        {targetType === "folder" && (
+          <FolderShareLinksSection folderId={targetId} canEdit={!!canEdit} />
         )}
       </div>
     </div>

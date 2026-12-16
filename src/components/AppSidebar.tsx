@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import type { MeUser } from "@/lib/types";
 import { withBasePath } from "@/lib/basePath";
+import { unsubscribeBrowserPush } from "@/lib/push-client";
 import { isGlassSkin } from "@/lib/skin";
 import NavIcon, { type NavIconName } from "@/components/NavIcons";
 
@@ -131,7 +132,12 @@ export default function AppSidebar({
   }, [mobileOpen, onMobileClose]);
 
   async function logout() {
-    await fetch(withBasePath("/api/auth/logout"), { method: "POST" });
+    const endpoint = await unsubscribeBrowserPush();
+    await fetch(withBasePath("/api/auth/logout"), {
+      method: "POST",
+      headers: endpoint ? { "Content-Type": "application/json" } : undefined,
+      body: endpoint ? JSON.stringify({ endpoint }) : undefined,
+    });
     router.push("/login");
     router.refresh();
   }

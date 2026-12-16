@@ -15,6 +15,8 @@ import CommentsDialog from "@/components/CommentsDialog";
 import ApprovalDialog from "@/components/ApprovalDialog";
 import MoveDialog from "@/components/MoveDialog";
 import ScanDialog from "@/components/ScanDialog";
+import FileThumbnail from "@/components/FileThumbnail";
+import PdfSignDialog from "@/components/PdfSignDialog";
 import NavIcon, { type NavIconName } from "@/components/NavIcons";
 import { isGlassSkin } from "@/lib/skin";
 import RowMenu, { type RowMenuItem } from "@/components/RowMenu";
@@ -25,7 +27,7 @@ import { errorOf, xhrUpload, type XhrUploadResult } from "@/lib/upload-xhr";
 import { CHUNKED_THRESHOLD, chunkedUpload } from "@/lib/chunk-upload";
 import { useMe } from "@/lib/useMe";
 import type { Crumb, FileItem, FolderItem, Tag } from "@/lib/types";
-import { badgeColorForMime, extOf, formatBytesStr, formatDate, iconForMime, officeDocType, previewKind } from "@/lib/format";
+import { extOf, formatBytesStr, formatDate, officeDocType, previewKind } from "@/lib/format";
 import { withBasePath } from "@/lib/basePath";
 
 // Tarayıcının File and Directory Entries API'si (webkitGetAsEntry) resmi DOM tiplerinde tam
@@ -94,10 +96,11 @@ function DriveInner() {
   const [breadcrumb, setBreadcrumb] = useState<Crumb[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; canEdit?: boolean } | null>(null);
   const [uploadRequestTarget, setUploadRequestTarget] = useState<{ id: string; name: string } | null>(null);
   const [versionsTarget, setVersionsTarget] = useState<{ id: string; name: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<{ id: string; name: string; mimeType: string } | null>(null);
+  const [signTarget, setSignTarget] = useState<{ id: string; name: string } | null>(null);
   const [officeTarget, setOfficeTarget] = useState<{ id: string; name: string } | null>(null);
   const [officeChoiceTarget, setOfficeChoiceTarget] = useState<FileItem | null>(null);
   const [tagTarget, setTagTarget] = useState<{ type: "file" | "folder"; id: string; name: string; tags: Tag[] } | null>(
@@ -798,7 +801,7 @@ function DriveInner() {
     const canEdit = f.canEdit ?? (user?.role === "ADMIN" || f.ownerId === user?.id || f.myPermission === "EDIT");
     return [
       { label: t("menu.downloadZip"), onClick: () => downloadFolderZip(f) },
-      { label: t("menu.share"), onClick: () => setShareTarget({ type: "folder", id: f.id, name: f.name }) },
+      { label: t("menu.share"), onClick: () => setShareTarget({ type: "folder", id: f.id, name: f.name, canEdit }) },
       ...(canEdit
         ? [{ label: t("menu.requestFiles"), onClick: () => setUploadRequestTarget({ id: f.id, name: f.name }) }]
         : []),
@@ -823,6 +826,9 @@ function DriveInner() {
     }
     return [
       { label: t("menu.download"), onClick: () => downloadFile(f) },
+      ...(f.mimeType === "application/pdf" || extOf(f.name) === "pdf"
+        ? [{ label: t("menu.signPdf"), onClick: () => setSignTarget({ id: f.id, name: f.name }) }]
+        : []),
       ...(f.name.toLowerCase().endsWith(".zip") && view === "root" ? [{ label: t("menu.extractZip"), onClick: () => extractZipFile(f) }] : []),
       { label: t("menu.share"), onClick: () => setShareTarget({ type: "file", id: f.id, name: f.name }) },
       ...officeMenuItem(f),
@@ -1452,6 +1458,7 @@ function DriveInner() {
                 <FileCard
                   key={f.id}
                   file={f}
+                  isTrash={isTrash}
                   selectable={canBulk}
                   selected={isSelected("file", f.id)}
                   onToggleSelect={() => toggleSelect("file", f.id)}
@@ -1549,7 +1556,17 @@ function DriveInner() {
                         <button className="btn-ghost" onClick={() => downloadFolderZip(f)}>
                           {t("row.download")}
                         </button>
-                        <button className="btn-ghost" onClick={() => setShareTarget({ type: "folder", id: f.id, name: f.name })}>
+                        <button
+                          className="btn-ghost"
+                          onClick={() =>
+                            setShareTarget({
+                              type: "folder",
+                              id: f.id,
+                              name: f.name,
+                              canEdit: f.canEdit ?? (user?.role === "ADMIN" || f.ownerId === user?.id || f.myPermission === "EDIT"),
+                            })
+                          }
+                        >
                           {t("row.share")}
                         </button>
                       </>
@@ -1585,12 +1602,7 @@ function DriveInner() {
                     />
                   )}
                   <button className="flex min-w-0 flex-1 items-center gap-3 text-left" disabled={isTrash} onClick={() => openFile(f)}>
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg"
-                      style={{ background: `${badgeColorForMime(f.mimeType)}1f` }}
-                    >
-                      {iconForMime(f.mimeType)}
-                    </span>
+                    <FileThumbnail file={f} variant="list" disabled={isTrash} />
                     <span className="truncate text-sm font-medium" style={{ color: "var(--text-primary)" }}>
                       {f.name}
                     </span>
@@ -1647,6 +1659,7 @@ function DriveInner() {
           targetType={shareTarget.type}
           targetId={shareTarget.id}
           targetName={shareTarget.name}
+          canEdit={shareTarget.canEdit}
           onClose={() => setShareTarget(null)}
         />
       )}
@@ -1671,6 +1684,21 @@ function DriveInner() {
           fileName={previewTarget.name}
           mimeType={previewTarget.mimeType}
           onClose={() => setPreviewTarget(null)}
+        />
+      )}
+      {signTarget && (
+        <PdfSignDialog
+          fileId={signTarget.id}
+          fileName={signTarget.name}
+          impersonatedBy={user.impersonatedBy}
+          onClose={() => setSignTarget(null)}
+          onSaved={(versionNo) => {
+            const signedName = signTarget.name;
+            setSignTarget(null);
+            toast(t("toast.pdfSigned", { name: signedName, version: versionNo }), "success");
+            load();
+            refreshMe();
+          }}
         />
       )}
       {officeChoiceTarget && (
@@ -2133,6 +2161,7 @@ function FolderCard({
 
 function FileCard({
   file,
+  isTrash,
   onOpen,
   menuItems,
   selectable,
@@ -2145,6 +2174,7 @@ function FileCard({
   onDragEnd,
 }: {
   file: FileItem;
+  isTrash?: boolean;
   onOpen?: () => void;
   menuItems: RowMenuItem[];
   selectable?: boolean;
@@ -2169,12 +2199,7 @@ function FileCard({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      <span
-        className="flex h-14 w-14 items-center justify-center rounded-xl text-2xl"
-        style={{ background: `${badgeColorForMime(file.mimeType)}1f` }}
-      >
-        {iconForMime(file.mimeType)}
-      </span>
+      <FileThumbnail file={file} variant="grid" disabled={isTrash} />
       <span className="line-clamp-2 w-full text-sm font-medium break-words" style={{ color: "var(--text-primary)" }}>
         {file.name}
       </span>

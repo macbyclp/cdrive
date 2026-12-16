@@ -182,6 +182,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
         uploaderId: creator.id,
         buffer,
         searchText,
+        auditUserId: null,
+        auditIp: ip,
+        auditSource: `dosya isteği: ${request.title}`,
       });
       createdId = created.id;
     } catch (err) {

@@ -6,7 +6,7 @@ import { canAccessFile, canAccessChatChannel } from "@/lib/access";
 import { errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { publishChatMessage } from "@/lib/chat-events";
 import { chatPreview } from "@/lib/chat";
-import { notifyUser } from "@/lib/notify";
+import { notifyUser, notifyUsers } from "@/lib/notify";
 
 const senderSelect = { select: { id: true, name: true, avatarKey: true, avatarParts: true } } as const;
 const fileSelect = { select: { id: true, name: true, mimeType: true, size: true } } as const;
@@ -176,18 +176,20 @@ export async function POST(req: Request) {
       });
     } else if (body.mentionedUserIds && body.mentionedUserIds.length > 0) {
       const uniqueIds = [...new Set(body.mentionedUserIds)].filter((id) => id !== user.id);
-      // Gizli kanalda sadece gerçek üyeler bahsedilebilir/bildirim alabilir.
+      // Gizli kanalda sadece gerçek üyeler bahsedilebilir/bildirim alabilir; pasif/geçersiz kullanıcılar elenir.
       const eligibleIds = channelMemberIds ? uniqueIds.filter((id) => channelMemberIds!.includes(id)) : uniqueIds;
-      for (const targetId of eligibleIds) {
-        await prisma.notification.create({
-          data: {
-            userId: targetId,
-            type: "CHAT_MENTION",
-            message: `${message.sender.name} seni bir kanalda bahsetti: ${preview}`,
-            targetType: "chat_channel",
-            targetId: message.channelId,
-          },
+      if (eligibleIds.length > 0) {
+        const activeMentioned = await prisma.user.findMany({
+          where: { id: { in: eligibleIds }, active: true },
+          select: { id: true },
         });
+        await notifyUsers(
+          activeMentioned.map((u) => u.id),
+          "CHAT_MENTION",
+          `${message.sender.name} seni bir kanalda bahsetti: ${preview}`,
+          "chat_channel",
+          message.channelId
+        );
       }
     }
 

@@ -70,6 +70,10 @@ enum AuditAction {
   UPLOAD_REQUEST_CREATE
   UPLOAD_REQUEST_REVOKE
   UPLOAD_REQUEST_UPLOAD
+  FOLDER_SHARE_CREATE
+  FOLDER_SHARE_REVOKE
+  FOLDER_SHARE_DOWNLOAD
+  VIRUS_DETECTED
 }
 
 enum NotificationType {
@@ -171,11 +175,13 @@ model User {
   filePermissions FilePermission[] @relation("FilePermissionUser")
   folderPermissions FolderPermission[] @relation("FolderPermissionUser")
   shareLinks   ShareLink[]
+  folderShareLinks FolderShareLink[]
   uploadRequests UploadRequest[]
   auditLogs    AuditLog[]
   fileStars    FileStar[]
   folderStars  FolderStar[]
   notifications Notification[]
+  pushSubscriptions PushSubscription[]
   sessions     Session[]
   passwordResetTokens PasswordResetToken[]
   claudeProposals ClaudeProposal[]
@@ -199,6 +205,9 @@ model User {
   // Belge onay akışı — bkz. FileApproval.
   approvalsRequested FileApproval[] @relation("ApprovalRequester")
   approvalsToDecide  FileApproval[] @relation("ApprovalApprover")
+
+  // Kişisel görsel imza (PDF imzalama) — bkz. UserSignature.
+  signature UserSignature?
 
   @@map("users")
 }
@@ -287,6 +296,7 @@ model Folder {
   permissions FolderPermission[]
   stars       FolderStar[]
   tags        FolderTag[]
+  folderShareLinks FolderShareLink[]
   uploadRequests UploadRequest[]
 
   @@index([parentId])
@@ -492,6 +502,25 @@ model ShareLink {
   createdAt DateTime @default(now())
 
   @@map("share_links")
+}
+
+/// Herkese açık klasör paylaşım bağlantısı — dışarıdan biri hesapsız olarak klasör ve alt klasörlerde gezinebilir,
+/// tek dosya veya tümünü ZIP olarak indirebilir.
+model FolderShareLink {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  folderId     String
+  folder       Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User     @relation(fields: [createdById], references: [id])
+  expiresAt    DateTime
+  passwordHash String?
+  revoked      Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([folderId])
+  @@index([createdById])
+  @@map("folder_share_links")
 }
 
 /// Dosya isteme bağlantısı — dışarıdan biri hesapsız olarak belirli bir klasöre dosya yükler.
@@ -891,4 +920,43 @@ model ApiToken {
 
   @@index([userId])
   @@map("api_tokens")
+}
+
+/// Web Push bildirimi cihaz aboneliği — kullanıcının tarayıcı/PWA bildirimlerini alması için.
+/// endpoint uzun olabileceği için MySQL indeks sınırı nedeniyle benzersizlik SHA-256 özeti
+/// (endpointHash) üzerinden sağlanır.
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId    String?
+  endpoint     String   @db.Text
+  endpointHash String   @unique @db.VarChar(64)
+  p256dh       String   @db.VarChar(255)
+  auth         String   @db.VarChar(255)
+  userAgent    String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, sessionId])
+  @@map("push_subscriptions")
+}
+
+/// Kullanıcının kişisel görsel imzası (saydam PNG, STORAGE_ROOT/.signatures altında).
+/// Yalnızca sahibine özeldir: klasörlerde/aramada görünmez, ADMIN dahil başkası okuyamaz
+/// veya kullanamaz; taklit (impersonation) oturumunda görüntüleme ve kullanma engellenir.
+model UserSignature {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageKey  String
+  width       Int
+  height      Int
+  size        Int
+  sensitivity Int      @default(50)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("user_signatures")
 }

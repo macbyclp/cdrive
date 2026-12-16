@@ -5,6 +5,7 @@ import { requireUser, hashPassword, verifyPassword, getSession } from "@/lib/aut
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { revokeApiTokensQuery } from "@/lib/agent-token";
+import { deleteUserPushSubscriptionsQuery } from "@/lib/push";
 
 const schema = z.object({
   currentPassword: z.string().min(1),
@@ -28,8 +29,9 @@ export async function POST(req: Request) {
       where: { userId: user.id, revokedAt: null, ...(current?.sessionId ? { id: { not: current.sessionId } } : {}) },
       data: { revokedAt: new Date() },
     });
-    // Yapay zekâ erişim anahtarları da iptal edilir (oturumdan bağımsız uzun ömürlü kimlik bilgisi).
+    // Yapay zekâ erişim anahtarları ve push abonelikleri de iptal edilir (ele geçirilmiş cihaza bildirim sızmasın).
     await revokeApiTokensQuery(user.id);
+    await deleteUserPushSubscriptionsQuery(user.id);
     await logAudit({ userId: user.id, action: "PASSWORD_CHANGE" });
     return NextResponse.json({ ok: true });
   } catch (err) {

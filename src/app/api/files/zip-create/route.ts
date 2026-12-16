@@ -12,7 +12,7 @@ import { assertFilePolicy } from "@/lib/policy";
 import { createFileFromKey } from "@/lib/file-versions";
 import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { logAudit } from "@/lib/audit";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { freeDiskBytes, moveIntoStorage, uploadsDir } from "@/lib/storage";
 import { validFileName } from "@/lib/agent-upload";
 import { firstFreeName } from "@/lib/file-names";
@@ -58,7 +58,14 @@ export async function POST(req: Request) {
       await pipeline(stream, createWriteStream(tmp));
       const size = (await fs.stat(tmp)).size;
       await assertFilePolicy(name, BigInt(size));
-      const storageKey = await moveIntoStorage(tmp);
+      const storageKey = await moveIntoStorage(tmp, {
+        fileName: name,
+        userId: user.id,
+        ip: clientIp(req),
+        targetType: folderId ? "folder" : "file",
+        targetId: folderId ?? undefined,
+        source: "ZIP oluşturma",
+      });
       const file = await createFileFromKey({ name, mimeType: "application/zip", folderId, ownerId: user.id, storageKey, size: BigInt(size) });
       await notifyIfQuotaWarning(user.id);
       await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: file.id, detail: `${name} (ZIP, ${entries.length} dosya)` });

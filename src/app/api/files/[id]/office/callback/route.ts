@@ -6,6 +6,8 @@ import { assertFilePolicy } from "@/lib/policy";
 import { saveNewFileVersion } from "@/lib/file-versions";
 import { verifyOfficeContentToken, verifyOnlyOfficeRequest } from "@/lib/onlyoffice";
 import { isTrustedOnlyOfficeUrl, readBodyLimited } from "@/lib/security";
+import { clientIp } from "@/lib/api-helpers";
+import { VirusDetectedError, VirusScannerUnavailableError } from "@/lib/virus-scan";
 
 // Document Server'dan indirilecek kaydedilmiş belge için üst sınır (bellek tüketimini sınırlar).
 const MAX_SAVE_BYTES = Number(process.env.ONLYOFFICE_MAX_SAVE_BYTES || 512 * 1024 * 1024);
@@ -73,10 +75,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await saveNewFileVersion(file, buffer, payload.userId, {
       mimeType: mime.lookup(file.name) || file.mimeType,
       auditDetailPrefix: "Office düzenleyici — ",
+      auditIp: clientIp(req),
     });
 
     return NextResponse.json({ error: 0 });
-  } catch {
+  } catch (err) {
+    if (err instanceof VirusDetectedError || err instanceof VirusScannerUnavailableError) {
+      return NextResponse.json({ error: 1, message: err.message }, { status: err.status });
+    }
     return NextResponse.json({ error: 1, message: "Beklenmeyen hata" });
   }
 }

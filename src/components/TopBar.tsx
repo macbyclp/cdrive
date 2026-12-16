@@ -10,6 +10,7 @@ import Avatar from "@/components/Avatar";
 import FeatureTourGate from "@/components/FeatureTourGate";
 import ImpersonationBanner from "@/components/ImpersonationBanner";
 import { withBasePath } from "@/lib/basePath";
+import { unsubscribeBrowserPush } from "@/lib/push-client";
 import { isGlassSkin } from "@/lib/skin";
 import NavIcon from "@/components/NavIcons";
 import { ClaudeLogo } from "@/components/ClaudePanel";
@@ -40,7 +41,12 @@ export default function TopBar({
   );
 
   async function logout() {
-    await fetch(withBasePath("/api/auth/logout"), { method: "POST" });
+    const endpoint = await unsubscribeBrowserPush();
+    await fetch(withBasePath("/api/auth/logout"), {
+      method: "POST",
+      headers: endpoint ? { "Content-Type": "application/json" } : undefined,
+      body: endpoint ? JSON.stringify({ endpoint }) : undefined,
+    });
     router.push("/login");
     router.refresh();
   }

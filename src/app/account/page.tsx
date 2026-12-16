@@ -7,6 +7,8 @@ import AvatarBuilder from "@/components/AvatarBuilder";
 import FeatureTour from "@/components/FeatureTour";
 import Footer from "@/components/Footer";
 import AiBridgeCard from "@/components/AiBridgeCard";
+import PushNotificationsCard from "@/components/PushNotificationsCard";
+import SignatureCard from "@/components/SignatureCard";
 import { useToast } from "@/components/ToastProvider";
 import { useMe } from "@/lib/useMe";
 import type { MeUser } from "@/lib/types";
@@ -62,7 +64,9 @@ function AccountInner() {
             </button>
           </div>
           <AvatarCard user={user} onChange={refresh} />
+          <SignatureCard user={user} />
           <PasswordCard />
+          <PushNotificationsCard />
           <AiBridgeCard />
           <TwoFactorCard user={user} onChange={refresh} />
           <SessionsCard />

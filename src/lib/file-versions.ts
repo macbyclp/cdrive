@@ -24,11 +24,22 @@ export type NewFileInput = {
   uploaderId?: string;
   buffer: Buffer;
   searchText?: string | null;
+  /** Denetim kaydı bağlamı (virüs taraması reddi için): herkese açık yüklemelerde null geçilebilir. */
+  auditUserId?: string | null;
+  auditIp?: string | null;
+  auditSource?: string;
 };
 
 /** Yeni dosya + v1 sürümü + kota güncellemesi; atomik. */
 export async function createFileFromBuffer(input: NewFileInput) {
-  const storageKey = await writeFile(input.buffer);
+  const storageKey = await writeFile(input.buffer, {
+    fileName: input.name,
+    userId: input.auditUserId !== undefined ? input.auditUserId : (input.uploaderId ?? input.ownerId),
+    ip: input.auditIp ?? null,
+    targetType: input.folderId ? "folder" : "file",
+    targetId: input.folderId ?? undefined,
+    source: input.auditSource,
+  });
   return createFileFromKey({ ...input, storageKey, size: BigInt(input.buffer.byteLength) });
 }
 
@@ -78,10 +89,23 @@ export async function saveNewFileVersion(
   existing: PrismaFile,
   buffer: Buffer,
   uploaderId: string,
-  opts?: { mimeType?: string; auditDetailPrefix?: string; expectedVersionId?: string | null }
+  opts?: {
+    mimeType?: string;
+    auditDetailPrefix?: string;
+    expectedVersionId?: string | null;
+    auditIp?: string | null;
+    auditSource?: string;
+  }
 ) {
-  const searchText = await extractSearchText(buffer, opts?.mimeType || existing.mimeType);
-  const storageKey = await writeFile(buffer);
+  const storageKey = await writeFile(buffer, {
+    fileName: existing.name,
+    userId: uploaderId,
+    ip: opts?.auditIp ?? null,
+    targetType: "file",
+    targetId: existing.id,
+    source: opts?.auditSource ?? (opts?.auditDetailPrefix?.replace(/\s*[—-]\s*$/, "").trim() || undefined),
+  });
+  const searchText = await extractSearchText(buffer, opts?.mimeType || existing.mimeType).catch(() => null);
   return saveNewFileVersionFromKey(existing, { storageKey, size: BigInt(buffer.byteLength), searchText }, uploaderId, opts);
 }
 
