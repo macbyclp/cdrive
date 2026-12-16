@@ -3,6 +3,7 @@ import { resolveSecret } from "@/lib/session-secret";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { deleteOtherSessionsPushSubscriptions, deleteSessionPushSubscriptions } from "@/lib/push";
 import type { Role } from "@prisma/client";
 
 const SESSION_COOKIE = "cdrive_session";
@@ -121,6 +122,7 @@ export async function destroySession() {
       where: { id: session.sessionId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await deleteSessionPushSubscriptions(session.userId, session.sessionId).catch(() => {});
   }
   // Taklit sırasında çıkış: yöneticinin özgün oturumu da kapanır ve geri dönüş çerezi silinir;
   // aksi halde aynı tarayıcıdaki biri "taklidi durdur" ile şifresiz admin oturumunu geri alabilirdi.
@@ -130,6 +132,7 @@ export async function destroySession() {
       where: { id: imp.adminSessionId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await deleteSessionPushSubscriptions(imp.adminUserId, imp.adminSessionId).catch(() => {});
     await clearImpersonatorCookie();
   }
   const store = await cookies();
@@ -200,6 +203,7 @@ export async function revokeSession(userId: string, sessionId: string) {
     where: { id: sessionId, userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  await deleteSessionPushSubscriptions(userId, sessionId).catch(() => {});
 }
 
 export async function revokeOtherSessions(userId: string, exceptSessionId: string) {
@@ -207,6 +211,7 @@ export async function revokeOtherSessions(userId: string, exceptSessionId: strin
     where: { userId, revokedAt: null, id: { not: exceptSessionId } },
     data: { revokedAt: new Date() },
   });
+  await deleteOtherSessionsPushSubscriptions(userId, exceptSessionId).catch(() => {});
 }
 
 // --- İki adımlı giriş (2FA) için geçici oturum ---

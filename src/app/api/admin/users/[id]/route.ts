@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { revokeApiTokensQuery } from "@/lib/agent-token";
+import { deleteUserPushSubscriptionsQuery } from "@/lib/push";
 import { requireRole, hashPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
@@ -51,10 +52,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (body.password) data.passwordHash = await hashPassword(body.password);
 
     const user = await prisma.user.update({ where: { id }, data });
-    // Admin şifre sıfırladıysa hedef kullanıcının tüm açık oturumları kapanır.
+    // Admin şifre sıfırladıysa hedef kullanıcının tüm açık oturumları, API anahtarları ve push abonelikleri kapanır.
     if (body.password) {
       await prisma.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await revokeApiTokensQuery(id);
+      await deleteUserPushSubscriptionsQuery(id);
+    } else if (body.active === false) {
+      // Pasifleştirilen kullanıcının kayıtlı push abonelikleri de temizlenir.
+      await deleteUserPushSubscriptionsQuery(id);
     }
     await logAudit({
       userId: admin.id,

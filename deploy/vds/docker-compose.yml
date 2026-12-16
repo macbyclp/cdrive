@@ -67,6 +67,11 @@ services:
       - UPDATER_TOKEN=replace-with-openssl-rand-hex-32
       - UPDATE_REPO=macbyclp/cdrive
       - UPDATE_BRANCH=main
+      # Opsiyonel: Web Push (anlık tarayıcı/PWA) bildirimleri — üçü de doluysa etkinleşir, boşsa sessizce kapalıdır.
+      # Anahtar üretmek için: npx web-push generate-vapid-keys
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
     volumes:
       - cdrive_storage:/app/storage
     mem_limit: ${CDRIVE_MEM_LIMIT:-1g}
