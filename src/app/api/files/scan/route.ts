@@ -16,7 +16,7 @@ import { imageDimensions } from "@/lib/security";
 // bildirilen piksel sayısı büyük olabilir. İstemci sayfaları zaten ≤2200px küçültür.
 const MAX_PAGE_PIXELS = 40_000_000;
 const MAX_TOTAL_PIXELS = 160_000_000;
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 
 export const maxDuration = 120;
 const OCR_BUDGET_MS = 90_000;
@@ -107,6 +107,7 @@ export async function POST(req: Request) {
     if (wantDocx && pageTexts && joined) docx = await buildDocxFromPages(pageTexts);
 
     await assertQuota(user, BigInt(pdf.byteLength + (docx?.byteLength ?? 0)));
+    const ip = clientIp(req);
     const file = await createFileFromBuffer({
       name: pdfName,
       mimeType: "application/pdf",
@@ -114,6 +115,8 @@ export async function POST(req: Request) {
       ownerId: user.id,
       buffer: pdf,
       searchText,
+      auditIp: ip,
+      auditSource: "belge tarama",
     });
     await logAudit({
       userId: user.id,
@@ -134,6 +137,8 @@ export async function POST(req: Request) {
         ownerId: user.id,
         buffer: docx,
         searchText,
+        auditIp: ip,
+        auditSource: "belge tarama",
       });
       await logAudit({
         userId: user.id,

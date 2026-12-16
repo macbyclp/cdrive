@@ -59,6 +59,22 @@ Yönetim → **Güncelleme** sekmesi çalışan sürümü (commit) ve GitHub'dak
 | `UPDATE_BRANCH` | cdrive + cdrive-updater | İzlenen dal (varsayılan `main`) |
 | `GITHUB_TOKEN` | cdrive (opsiyonel) | Özel depo veya API hız sınırı için |
 | `KEEP_BACKUPS`, `HEALTH_TIMEOUT_S` | cdrive-updater (opsiyonel) | Yedek sayısı / sağlık bekleme süresi |
+| `CLAMAV_HOST` | cdrive (opsiyonel) | ClamAV sunucu adı (compose profili için `clamav`); boşsa tarama kapalı |
+| `CLAMAV_PORT` | cdrive (opsiyonel) | clamd TCP portu (varsayılan `3310`) |
+| `CLAMAV_TIMEOUT_MS` | cdrive (opsiyonel) | Tarama soket zaman aşımı, ms (varsayılan `30000`) |
+
+## Virüs taraması (ClamAV, isteğe bağlı)
+
+`docker-compose.yml` içindeki `clamav` servisi varsayılan olarak başlamaz (`profiles: ["clamav"]`). Etkinleştirmek için `CLAMAV_HOST=clamav` tanımlayıp profili açın:
+
+```bash
+CLAMAV_HOST=clamav docker compose --profile clamav up -d
+```
+
+- **Kaynak gereksinimi:** ClamAV imza veritabanı ~1,5–2 GB RAM kullanır (`CLAMAV_MEM_LIMIT` ile ayarlanabilir). İlk açılışta imza veritabanı indirildiği için `clamd`'nin hazır olması 1–2 dakika sürebilir (`docker compose --profile clamav ps` ile `healthy` durumunu izleyin).
+- **Fail-closed:** `CLAMAV_HOST` tanımlıyken `clamd` henüz hazır değilse veya erişilemiyorsa tüm dosya yüklemeleri güvenlik gereği `503` ile reddedilir.
+- **Tespit davranışı:** Zararlı yazılım tespit edilen dosyalar kalıcı depolamaya yazılmadan `422` ile reddedilir ve denetim günlüğüne `VIRUS_DETECTED` olarak işlenir.
+- **Ağ güvenliği:** `clamav` konteyneri dışarıya port yayınlamaz; yalnızca compose ağı üzerinden `cdrive` tarafından erişilir.
 
 ## Güvenlik notları
 

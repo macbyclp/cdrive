@@ -70,6 +70,7 @@ enum AuditAction {
   UPLOAD_REQUEST_CREATE
   UPLOAD_REQUEST_REVOKE
   UPLOAD_REQUEST_UPLOAD
+  VIRUS_DETECTED
 }
 
 enum NotificationType {

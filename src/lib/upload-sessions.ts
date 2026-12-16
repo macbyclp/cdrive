@@ -20,6 +20,7 @@ import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { logAudit } from "@/lib/audit";
 import { freeDiskBytes, moveIntoStorage, uploadsDir } from "@/lib/storage";
 import { validFileName } from "@/lib/agent-upload";
+import { VirusDetectedError } from "@/lib/virus-scan";
 
 export const CHUNK_SIZE = 8 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_GB) > 0 ? Number(process.env.MAX_UPLOAD_GB) : 20) * 1024 * 1024 * 1024;
@@ -251,7 +252,12 @@ export type CompleteResult =
  * Tüm parçalar geldiyse yüklemeyi bitirir. extract=false: dosya kaydedilir. extract=true: geçici zip yolunu döner
  * (çağıran içeriği çıkarır ve `removeSession` ile geçici dosyayı siler — bkz. finishExtract).
  */
-export async function completeSession(user: User, id: string, agentLabel?: string): Promise<CompleteResult> {
+export async function completeSession(
+  user: User,
+  id: string,
+  agentLabel?: string,
+  auditIp?: string | null
+): Promise<CompleteResult> {
   // Kontrol + `completing` bayrağı tek kilit altında atomik: eşzamanlı ikinci tamamlama 409 alır.
   const s = await withLock(id, async () => {
     const cur = await loadOwned(id, user.id);
@@ -286,7 +292,14 @@ export async function completeSession(user: User, id: string, agentLabel?: strin
     });
     if (existing && !(await canAccessFile(user, existing.id, "EDIT"))) throw new UploadError("Aynı adlı dosyayı değiştirme izniniz yok", 403);
 
-    const storageKey = await moveIntoStorage(part);
+    const storageKey = await moveIntoStorage(part, {
+      fileName: s.name,
+      userId: user.id,
+      ip: auditIp ?? null,
+      targetType: existing ? "file" : s.folderId ? "folder" : "file",
+      targetId: existing ? existing.id : (s.folderId ?? undefined),
+      source: agentLabel ? `parçalı (${agentLabel})` : "parçalı yükleme",
+    });
     moved = true;
     let fileId: string;
     let versioned = false;
@@ -315,8 +328,13 @@ export async function completeSession(user: User, id: string, agentLabel?: strin
     await notifyIfQuotaWarning(user.id);
     return { kind: "file", id: fileId, name: s.name, size: s.size, versioned, versionId };
   } catch (err) {
-    // Geçici dosya taşınmadan önceki hatada (yetki/politika) oturum yeniden denenebilsin diye bayrak kaldırılır.
-    if (!moved) await clearCompleting(id);
+    // Virüslü geçici dosya diskte bırakılmaz: oturum tamamen silinir.
+    if (err instanceof VirusDetectedError) {
+      await removeSession(id).catch(() => {});
+    } else if (!moved) {
+      // Geçici dosya taşınmadan önceki hatada (yetki/politika/tarayıcı erişilemez) oturum yeniden denenebilsin diye bayrak kaldırılır.
+      await clearCompleting(id);
+    }
     throw err;
   }
 }

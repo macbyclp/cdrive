@@ -56,8 +56,9 @@ export async function agentUpload(opts: {
   mimeType: string;
   buffer: Buffer;
   folderId: string | null;
+  ip?: string | null;
 }) {
-  const { user, agent, buffer, folderId } = opts;
+  const { user, agent, buffer, folderId, ip } = opts;
   const name = opts.name.trim();
   if (!validFileName(name)) throw new AgentUploadError("Geçersiz dosya adı");
   if (buffer.byteLength === 0) throw new AgentUploadError("Dosya boş");
@@ -77,14 +78,27 @@ export async function agentUpload(opts: {
   let versioned = false;
   if (existing) {
     if (!(await canAccessFile(user, existing.id, "EDIT"))) throw new AgentUploadError("Aynı adlı dosyayı değiştirme izniniz yok", 403);
-    const { file, version } = await saveNewFileVersion(existing, buffer, user.id, { mimeType: opts.mimeType || existing.mimeType });
+    const { file, version } = await saveNewFileVersion(existing, buffer, user.id, {
+      mimeType: opts.mimeType || existing.mimeType,
+      auditIp: ip ?? null,
+      auditSource: agent,
+    });
     fileId = file.id;
     versionId = version.id;
     versioned = true;
   } else {
     await assertQuota(user, size);
     const searchText = await extractSearchText(buffer, opts.mimeType);
-    const file = await createFileFromBuffer({ name, mimeType: opts.mimeType, folderId, ownerId: user.id, buffer, searchText });
+    const file = await createFileFromBuffer({
+      name,
+      mimeType: opts.mimeType,
+      folderId,
+      ownerId: user.id,
+      buffer,
+      searchText,
+      auditIp: ip ?? null,
+      auditSource: agent,
+    });
     fileId = file.id;
     versionId = file.currentVersionId;
     await notifyIfQuotaWarning(user.id);
@@ -121,6 +135,7 @@ export async function uploadFileVersion(opts: {
   expectedVersionId: string | null;
   auditDetailPrefix: string;
   maxBytes?: number;
+  ip?: string | null;
 }) {
   const { user, fileId, buffer, expectedVersionId } = opts;
   const existing = await prisma.file.findUnique({ where: { id: fileId } });
@@ -136,6 +151,7 @@ export async function uploadFileVersion(opts: {
       mimeType: opts.mimeType || existing.mimeType,
       auditDetailPrefix: opts.auditDetailPrefix,
       expectedVersionId,
+      auditIp: opts.ip ?? null,
     });
     return { id: file.id, name: file.name, versionId: version.id, size: buffer.byteLength, updatedAt: file.updatedAt };
   } catch (e) {
@@ -154,6 +170,7 @@ export async function agentUploadVersion(opts: {
   mimeType: string;
   buffer: Buffer;
   expectedVersionId: string | null;
+  ip?: string | null;
 }) {
   const { agent, ...rest } = opts;
   return uploadFileVersion({ ...rest, auditDetailPrefix: `${agent} (eşitleme) — ` });

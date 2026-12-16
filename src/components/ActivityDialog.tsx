@@ -28,6 +28,7 @@ const ACTION_LABELS: Record<string, string> = {
   UPLOAD_REQUEST_CREATE: "dosya isteği oluşturdu",
   UPLOAD_REQUEST_REVOKE: "dosya isteğini iptal etti",
   UPLOAD_REQUEST_UPLOAD: "dosya isteğiyle yükledi",
+  VIRUS_DETECTED: "zararlı dosya engellendi",
 };
 
 export default function ActivityDialog({

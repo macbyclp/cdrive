@@ -7,7 +7,7 @@ import { assertFilePolicy } from "@/lib/policy";
 import { saveNewFileVersion, createFileFromBuffer } from "@/lib/file-versions";
 import { notifyIfQuotaWarning } from "@/lib/quota-notify";
 import { logAudit } from "@/lib/audit";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 
 export async function POST(req: Request) {
   try {
@@ -48,6 +48,7 @@ export async function POST(req: Request) {
       }
       const { file: updated } = await saveNewFileVersion(existing, buffer, user.id, {
         mimeType: file.type || existing.mimeType,
+        auditIp: clientIp(req),
       });
       return NextResponse.json(serialize(updated));
     }
@@ -62,6 +63,7 @@ export async function POST(req: Request) {
       ownerId: user.id,
       buffer,
       searchText,
+      auditIp: clientIp(req),
     });
     await notifyIfQuotaWarning(user.id);
     await logAudit({ userId: user.id, action: "UPLOAD", targetType: "file", targetId: finalFile.id, detail: file.name });

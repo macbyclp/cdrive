@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { prisma } from "@/lib/prisma";
 import { canAccessFile } from "@/lib/access";
 import { AgentUploadError, AgentVersionConflict, MAX_SESSION_SYNC_BYTES, uploadFileVersion } from "@/lib/agent-upload";
@@ -58,6 +58,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       expectedVersionId: typeof expectedRaw === "string" && expectedRaw ? expectedRaw : null,
       auditDetailPrefix: "Masaüstü eşitleme — ",
       maxBytes: MAX_SESSION_SYNC_BYTES,
+      ip: clientIp(req),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
