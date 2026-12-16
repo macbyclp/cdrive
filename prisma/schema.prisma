@@ -67,6 +67,9 @@ enum AuditAction {
   APPROVAL_APPROVE
   APPROVAL_REJECT
   APPROVAL_CANCEL
+  UPLOAD_REQUEST_CREATE
+  UPLOAD_REQUEST_REVOKE
+  UPLOAD_REQUEST_UPLOAD
 }
 
 enum NotificationType {
@@ -81,6 +84,7 @@ enum NotificationType {
   APPROVAL_REQUESTED
   APPROVAL_DECIDED
   AI_UPLOAD // bir yapay zekâ aracı (Claude Code/Codex…) kullanıcının sürücüsüne dosya yükledi
+  UPLOAD_REQUEST_RECEIVED // dosya isteme bağlantısı üzerinden bir klasöre yeni dosya yüklendi
 }
 
 enum ApprovalStatus {
@@ -167,6 +171,7 @@ model User {
   filePermissions FilePermission[] @relation("FilePermissionUser")
   folderPermissions FolderPermission[] @relation("FolderPermissionUser")
   shareLinks   ShareLink[]
+  uploadRequests UploadRequest[]
   auditLogs    AuditLog[]
   fileStars    FileStar[]
   folderStars  FolderStar[]
@@ -282,6 +287,7 @@ model Folder {
   permissions FolderPermission[]
   stars       FolderStar[]
   tags        FolderTag[]
+  uploadRequests UploadRequest[]
 
   @@index([parentId])
   @@index([ownerId])
@@ -486,6 +492,28 @@ model ShareLink {
   createdAt DateTime @default(now())
 
   @@map("share_links")
+}
+
+/// Dosya isteme bağlantısı — dışarıdan biri hesapsız olarak belirli bir klasöre dosya yükler.
+model UploadRequest {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  folderId     String
+  folder       Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User     @relation(fields: [createdById], references: [id])
+  title        String
+  note         String?  @db.Text
+  expiresAt    DateTime
+  maxFiles     Int      @default(20)
+  uploadCount  Int      @default(0)
+  passwordHash String?
+  revoked      Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([folderId])
+  @@index([createdById])
+  @@map("upload_requests")
 }
 
 model AuditLog {

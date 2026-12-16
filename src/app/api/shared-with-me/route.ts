@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
+import { canAccessFolder } from "@/lib/access";
 import { errorResponse } from "@/lib/api-helpers";
 
 export async function GET() {
@@ -16,9 +17,16 @@ export async function GET() {
         include: { folder: true },
       }),
     ]);
+    const folders = await Promise.all(
+      folderPerms.map(async (p) => ({
+        ...p.folder,
+        myPermission: p.permission,
+        canEdit: p.permission === "EDIT" || (await canAccessFolder(user, p.folder.id, "EDIT")),
+      }))
+    );
     return NextResponse.json({
       files: filePerms.map((p) => ({ ...p.file, size: p.file.size.toString(), searchText: undefined, myPermission: p.permission })),
-      folders: folderPerms.map((p) => ({ ...p.folder, myPermission: p.permission })),
+      folders,
     });
   } catch (err) {
     return errorResponse(err);

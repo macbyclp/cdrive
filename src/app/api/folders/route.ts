@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
-import { canAccessFolder } from "@/lib/access";
+import { canAccessFolder, folderPermissionLevel } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { errorResponse } from "@/lib/api-helpers";
 import { validFileName } from "@/lib/agent-upload";
@@ -36,8 +36,8 @@ export async function GET(req: Request) {
       limit ? { page: { limit, offset, hasMoreFolders: f.length > limit, hasMoreFiles: fl.length > limit } } : {};
 
     if (parentId) {
-      const ok = await canAccessFolder(user, parentId, "VIEW");
-      if (!ok) return NextResponse.json({ error: "Bu klasöre erişiminiz yok" }, { status: 403 });
+      const parentLevel = await folderPermissionLevel(user, parentId);
+      if (!parentLevel) return NextResponse.json({ error: "Bu klasöre erişiminiz yok" }, { status: 403 });
       // Çöp kutusundaki (ya da var olmayan) klasörün içeriği listelenmez.
       const parentFolder = await prisma.folder.findUnique({ where: { id: parentId }, select: { deletedAt: true } });
       if (!parentFolder || parentFolder.deletedAt) return NextResponse.json({ error: "Klasör bulunamadı" }, { status: 404 });
@@ -46,7 +46,10 @@ export async function GET(req: Request) {
         prisma.folder.findMany({
           where: { parentId, deletedAt: null },
           orderBy: { name: "asc" },
-          include: { tags: { include: { tag: true } } },
+          include: {
+            tags: { include: { tag: true } },
+            permissions: { where: { userId: user.id }, select: { permission: true } },
+          },
           ...pg,
         }),
         prisma.file.findMany({
@@ -57,7 +60,7 @@ export async function GET(req: Request) {
         }),
       ]);
       return NextResponse.json({
-        folders: paged(folders).map(serializeFolder),
+        folders: paged(folders).map((f) => serializeFolder(f, parentLevel === "EDIT" || isDirectEditor(user, f))),
         files: paged(files).map(serializeFile),
         breadcrumb: await breadcrumb(parentId),
         ...pageInfo(folders, files),
@@ -83,7 +86,10 @@ export async function GET(req: Request) {
     const folders = await prisma.folder.findMany({
       where,
       orderBy: { name: "asc" },
-      include: { tags: { include: { tag: true } } },
+      include: {
+        tags: { include: { tag: true } },
+        permissions: { where: { userId: user.id }, select: { permission: true } },
+      },
       ...pg,
     });
     const files = await prisma.file.findMany({
@@ -97,7 +103,7 @@ export async function GET(req: Request) {
       ...pg,
     });
     return NextResponse.json({
-      folders: paged(folders).map(serializeFolder),
+      folders: paged(folders).map((f) => serializeFolder(f, isDirectEditor(user, f))),
       files: paged(files).map(serializeFile),
       breadcrumb: [],
       ...pageInfo(folders, files),
@@ -140,6 +146,17 @@ export async function POST(req: Request) {
 }
 
 type TagJoinRow = { tag: { id: string; name: string; color: string } };
+type FolderPermRow = { permission: "VIEW" | "EDIT" };
+
+function isDirectEditor(
+  user: { id: string; role: string; departmentId: string | null },
+  f: { ownerId: string; departmentId: string | null; permissions?: FolderPermRow[] }
+) {
+  if (user.role === "ADMIN") return true;
+  if (f.ownerId === user.id) return true;
+  if (user.role === "MANAGER" && f.departmentId && f.departmentId === user.departmentId) return true;
+  return (f.permissions ?? []).some((p) => p.permission === "EDIT");
+}
 
 function flattenTags(tags?: TagJoinRow[]) {
   return (tags ?? []).map((t) => t.tag);
@@ -149,6 +166,6 @@ function serializeFile(f: { size: bigint; tags?: TagJoinRow[]; [k: string]: unkn
   return { ...f, size: f.size.toString(), searchText: undefined, tags: flattenTags(f.tags) };
 }
 
-function serializeFolder(f: { tags?: TagJoinRow[]; [k: string]: unknown }) {
-  return { ...f, tags: flattenTags(f.tags) };
+function serializeFolder(f: { tags?: TagJoinRow[]; permissions?: FolderPermRow[]; [k: string]: unknown }, canEdit: boolean) {
+  return { ...f, permissions: undefined, tags: flattenTags(f.tags), canEdit };
 }
