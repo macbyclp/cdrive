@@ -28,6 +28,8 @@ export type FolderItem = {
   createdAt: string;
   updatedAt: string;
   tags?: Tag[];
+  myPermission?: "VIEW" | "EDIT";
+  canEdit?: boolean;
 };
 
 export type FileItem = {

@@ -25,6 +25,9 @@ const ACTION_LABELS: Record<string, string> = {
   STAR: "yıldızladı",
   UNSTAR: "yıldızı kaldırdı",
   PURGE: "kalıcı olarak sildi",
+  UPLOAD_REQUEST_CREATE: "dosya isteği oluşturdu",
+  UPLOAD_REQUEST_REVOKE: "dosya isteğini iptal etti",
+  UPLOAD_REQUEST_UPLOAD: "dosya isteğiyle yükledi",
 };
 
 export default function ActivityDialog({
