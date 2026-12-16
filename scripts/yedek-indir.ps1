@@ -6,14 +6,15 @@
 # Bu script en az bir kopyanin baska bir fiziksel yerde durmasini saglar.
 #
 # Kullanim:
-#   .\scripts\yedek-indir.ps1
-#   .\scripts\yedek-indir.ps1 -Hedef "D:\Yedekler\Cdrive"
+#   .\scripts\yedek-indir.ps1 -SunucuAdresi "kullanici@sunucu"
+#   .\scripts\yedek-indir.ps1 -SunucuAdresi "kullanici@sunucu" -Hedef "D:\Yedekler\Cdrive"
+# Sunucu adresi CDRIVE_YEDEK_SUNUCU ortam degiskeninden de okunur (adres depoda tutulmaz).
 #
 # Haftada bir calistirmak yeterli (yedekler sunucuda 30 gun duruyor).
 
 param(
     [string]$Hedef = "$env:USERPROFILE\Cdrive-Yedekler",
-    [string]$SunucuAdresi = "root@185.157.46.129",
+    [string]$SunucuAdresi = $env:CDRIVE_YEDEK_SUNUCU,
     [string]$AnahtarYolu = "$env:USERPROFILE\.ssh\kayizer_vds_ed25519",
     # Sunucuda ne kadar geriye gidilecegi degil, YERELDE ne kadar saklanacagi.
     # Sunucudaki rotasyon 30 gun; yerelde daha uzun tutmak mantikli.
@@ -23,6 +24,9 @@ param(
 $ErrorActionPreference = "Stop"
 $UzakKlasor = "/root/cdrive-deploy/backups"
 
+if (-not $SunucuAdresi) {
+    Write-Error "Sunucu adresi verilmedi: -SunucuAdresi parametresi veya CDRIVE_YEDEK_SUNUCU ortam degiskeni gerekli."
+}
 if (-not (Test-Path $AnahtarYolu)) {
     Write-Error "SSH anahtari bulunamadi: $AnahtarYolu"
 }
@@ -32,7 +36,7 @@ if (-not (Test-Path $Hedef)) {
 }
 
 Write-Host "Sunucudaki yedekler listeleniyor..." -ForegroundColor Cyan
-$uzakDosyalar = & ssh -i $AnahtarYolu -o StrictHostKeyChecking=no $SunucuAdresi `
+$uzakDosyalar = & ssh -i $AnahtarYolu -o StrictHostKeyChecking=accept-new $SunucuAdresi `
     "ls -1 $UzakKlasor/*.gz 2>/dev/null"
 if (-not $?) { Write-Error "Sunucuya baglanilamadi veya yedek klasoru okunamadi." }
 
@@ -48,7 +52,7 @@ foreach ($uzak in $uzakDosyalar) {
     if (Test-Path $yerel) { $atlanan++; continue }
 
     Write-Host "  indiriliyor: $ad"
-    & scp -i $AnahtarYolu -o StrictHostKeyChecking=no "${SunucuAdresi}:${uzak}" $yerel
+    & scp -i $AnahtarYolu -o StrictHostKeyChecking=accept-new "${SunucuAdresi}:${uzak}" $yerel
     if ($?) { $indirilen++ } else { Write-Warning "  BASARISIZ: $ad" }
 }
 
