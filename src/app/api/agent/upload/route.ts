@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateAgent } from "@/lib/agent-token";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { AgentUploadError, MAX_AGENT_UPLOAD_BYTES, agentUpload } from "@/lib/agent-upload";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +33,7 @@ export async function POST(req: Request) {
       mimeType: file.type || "application/octet-stream",
       buffer: Buffer.from(await file.arrayBuffer()),
       folderId: typeof folderRaw === "string" && folderRaw ? folderRaw : null,
+      ip: clientIp(req),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

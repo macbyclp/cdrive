@@ -31,6 +31,7 @@ const ACTION_LABELS: Record<string, string> = {
   FOLDER_SHARE_CREATE: "klasör paylaşım bağlantısı oluşturdu",
   FOLDER_SHARE_REVOKE: "klasör paylaşım bağlantısını iptal etti",
   FOLDER_SHARE_DOWNLOAD: "klasör bağlantısıyla indirdi",
+  VIRUS_DETECTED: "zararlı dosya engellendi",
 };
 
 export default function ActivityDialog({

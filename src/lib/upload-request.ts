@@ -235,12 +235,25 @@ export async function releaseUploadSlot(requestId: string): Promise<void> {
  * Herkese açık uç noktalar için sızıntısız hata yanıtı:
  * - Kota (413) hatalarında kullanıcının/departmanın kota rakamları ve departman adı sızdırılmaz.
  * - Politika (400) hataları (engellenen uzantı, ad uzunluğu) güvenli kullanıcı mesajıyla döner.
+ * - Zararlı yazılım (422) ve tarayıcı erişilemezliği (503) iç ayrıntı/imza sızdırmadan döner.
  * - Beklenmeyen (5xx) hatalarda hiçbir iç ayrıntı verilmez.
  */
 export function publicUploadErrorResponse(err: unknown) {
   const status = (err as { status?: number })?.status ?? 500;
   if (status === 413) {
     return NextResponse.json({ error: "Depolama sınırı nedeniyle dosya yüklenemedi" }, { status: 413 });
+  }
+  if (status === 422) {
+    return NextResponse.json(
+      { error: "Dosyada zararlı yazılım tespit edildiği için yükleme reddedildi" },
+      { status: 422 }
+    );
+  }
+  if (status === 503) {
+    return NextResponse.json(
+      { error: "Güvenlik taraması şu an kullanılamıyor, lütfen daha sonra tekrar deneyin" },
+      { status: 503 }
+    );
   }
   if (status === 400) {
     const message = err instanceof Error ? err.message : "Geçersiz istek";

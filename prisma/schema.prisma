@@ -73,6 +73,7 @@ enum AuditAction {
   FOLDER_SHARE_CREATE
   FOLDER_SHARE_REVOKE
   FOLDER_SHARE_DOWNLOAD
+  VIRUS_DETECTED
 }
 
 enum NotificationType {

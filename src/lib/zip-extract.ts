@@ -20,6 +20,7 @@ import { logAudit } from "@/lib/audit";
 import { moveIntoStorage, uploadsDir } from "@/lib/storage";
 import { validFileName } from "@/lib/agent-upload";
 import { NAME_MAX_LEN } from "@/lib/name-limits";
+import { VirusDetectedError, VirusScannerUnavailableError } from "@/lib/virus-scan";
 
 // ZIP bombası koruması: girdi sayısı, ilan edilen + GERÇEK açılmış toplam boyut ve sıkıştırma oranı sınırlıdır.
 export const ZIP_MAX_ENTRIES = Number(process.env.ZIP_MAX_ENTRIES || 20000);
@@ -86,8 +87,9 @@ export async function extractZipToFolder(opts: {
   zipPath: string;
   zipName: string;
   rootFolderId: string | null;
+  ip?: string | null;
 }): Promise<ExtractResult> {
-  const { user, zipPath, zipName, rootFolderId } = opts;
+  const { user, zipPath, zipName, rootFolderId, ip } = opts;
   const zip = await yauzl.openPromise(zipPath, { lazyEntries: true, decodeStrings: false, validateEntrySizes: true, autoClose: false }).catch(() => {
     throw Object.assign(new Error("Zip dosyası okunamadı (bozuk olabilir)"), { status: 400 });
   });
@@ -181,7 +183,14 @@ export async function extractZipToFolder(opts: {
       });
       // İzin denetimi, dosya kalıcı depolamaya ALINMADAN önce yapılır (reddedilirse geçici dosya zaten siliniyor).
       if (existing && !(await canAccessFile(user, existing.id, "EDIT"))) throw new Error("Aynı adlı dosyayı değiştirme izniniz yok");
-      const storageKey = await moveIntoStorage(tmp);
+      const storageKey = await moveIntoStorage(tmp, {
+        fileName: name,
+        userId: user.id,
+        ip: ip ?? null,
+        targetType: existing ? "file" : parentId ? "folder" : "file",
+        targetId: existing ? existing.id : (parentId ?? undefined),
+        source: `ZIP çıkarma: ${zipName}`,
+      });
       if (existing) {
         await saveNewFileVersionFromKey(existing, { storageKey, size: finalSize, searchText }, user.id, { mimeType });
       } else {
@@ -209,6 +218,10 @@ export async function extractZipToFolder(opts: {
               await handleFile(entry, fullPath);
             }
           } catch (e) {
+            // Virüs tespiti (422) veya tarayıcı erişilemezliği (503) sessizce atlanmaz — çıkarma hemen durdurulur.
+            if (e instanceof VirusDetectedError || e instanceof VirusScannerUnavailableError) {
+              throw e;
+            }
             skipped++;
             if (errors.length < 10) errors.push(`${fullPath}: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
           }

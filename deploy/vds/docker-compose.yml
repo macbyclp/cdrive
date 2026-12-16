@@ -72,6 +72,10 @@ services:
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
       - VAPID_SUBJECT=${VAPID_SUBJECT:-}
+      # Opsiyonel: ClamAV virüs taraması. Boş bırakılırsa kapalıdır; aşağıdaki `clamav` profilini
+      # etkinleştirdiğinizde CLAMAV_HOST=clamav verin (tarayıcı erişilemezse yüklemeler fail-closed reddedilir).
+      - CLAMAV_HOST=${CLAMAV_HOST:-}
+      - CLAMAV_PORT=${CLAMAV_PORT:-3310}
     volumes:
       - cdrive_storage:/app/storage
     mem_limit: ${CDRIVE_MEM_LIMIT:-1g}
@@ -113,7 +117,22 @@ services:
     mem_limit: 256m
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
+  # İsteğe bağlı ClamAV virüs tarama servisi — yalnız `--profile clamav` ile başlatılır.
+  # İmza veritabanı bellekte tutulduğu için ~1.5-2 GB RAM gerektirir; dışarıya port yayınlanmaz.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["clamav"]
+    container_name: cdrive-clamav
+    restart: unless-stopped
+    environment:
+      - CLAMAV_NO_MILTERD=true
+    volumes:
+      - cdrive_clamav_data:/var/lib/clamav
+    mem_limit: ${CLAMAV_MEM_LIMIT:-2g}
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
 volumes:
   cdrive_db_data:
   cdrive_storage:
   cdrive_updater_state:
+  cdrive_clamav_data:

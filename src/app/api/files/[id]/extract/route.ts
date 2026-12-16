@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { canAccessFile, canAccessFolder } from "@/lib/access";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { storagePathFor } from "@/lib/storage";
 import { extractZipToFolder } from "@/lib/zip-extract";
 import { validFileName } from "@/lib/agent-upload";
@@ -49,13 +49,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       data: { name: folderName, parentId: destParent, ownerId: user.id, departmentId: parent?.departmentId ?? (user.role === "MANAGER" ? user.departmentId : null) },
     });
 
-    const result = await extractZipToFolder({
-      user,
-      zipPath: storagePathFor(file.currentVersion.storageKey),
-      zipName: file.name,
-      rootFolderId: wrapper.id,
-    });
-    return NextResponse.json({ folderId: wrapper.id, folderName, ...result });
+    try {
+      const result = await extractZipToFolder({
+        user,
+        zipPath: storagePathFor(file.currentVersion.storageKey),
+        zipName: file.name,
+        rootFolderId: wrapper.id,
+        ip: clientIp(req),
+      });
+      return NextResponse.json({ folderId: wrapper.id, folderName, ...result });
+    } catch (extractErr) {
+      const [fileCount, childCount] = await Promise.all([
+        prisma.file.count({ where: { folderId: wrapper.id } }),
+        prisma.folder.count({ where: { parentId: wrapper.id } }),
+      ]);
+      if (fileCount === 0 && childCount === 0) {
+        await prisma.folder.delete({ where: { id: wrapper.id } }).catch(() => {});
+      }
+      throw extractErr;
+    }
   } catch (err) {
     return errorResponse(err);
   }
