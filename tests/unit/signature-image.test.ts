@@ -181,4 +181,66 @@ describe("processSignatureImage", () => {
       .toBuffer();
     await expect(processSignatureImage(widePng, 50)).rejects.toMatchObject({ status: 400 });
   });
+
+  it("saydam zeminli çizilmiş PNG imzasını bozmadan işler: saydam pikseller siyaha düşmez, yarı saydam kenarlar ve mürekkep rengi korunur", async () => {
+    const w = 220;
+    const h = 100;
+    const raw = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        // Saydam zemin: (0, 0, 0, 0) — kağıt sayılmalı, siyaha düşmemeli
+        if (x >= 50 && x <= 170 && y >= 42 && y <= 56) {
+          // Kalın lacivert ana çizgi (#1e3a8a)
+          raw[p] = 30;
+          raw[p + 1] = 58;
+          raw[p + 2] = 138;
+          raw[p + 3] = 255;
+        } else if (x >= 49 && x <= 171 && y >= 41 && y <= 57) {
+          // Yumuşak kenarlı (anti-aliased) düşük alfa kenar pikseli (alpha = 48)
+          raw[p] = 30;
+          raw[p + 1] = 58;
+          raw[p + 2] = 138;
+          raw[p + 3] = 48;
+        } else {
+          raw[p] = 0;
+          raw[p + 1] = 0;
+          raw[p + 2] = 0;
+          raw[p + 3] = 0;
+        }
+      }
+    }
+    const drawnPng = await sharp(raw, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+
+    // Yüksek hassasiyette bile saydam zeminli çizim kenarları erimemeli ve orta çizgi oyulmamalı
+    const result = await processSignatureImage(drawnPng, 85);
+    expect(detectSignatureImageType(result.buffer)).toBe("png");
+    expect(result.width).toBeLessThan(w);
+    expect(result.height).toBeLessThan(h);
+
+    const { data, info } = await sharp(result.buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    // Köşe pikseli tamamen saydam kalmalı (siyaha düşmemeli)
+    expect(data[3]).toBe(0);
+
+    // Çizginin merkezi tamamen opak ve lacivert tonunu korumalı
+    const midIdx = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 4;
+    expect(data[midIdx + 3]).toBe(255);
+    expect(data[midIdx]).toBeLessThan(50);
+    expect(data[midIdx + 2]).toBeGreaterThan(120);
+
+    // Yarı saydam kenar pikselleri (alpha ~ 48) korunmuş olmalı
+    let preservedSoftEdge = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] >= 40 && data[i] <= 56) preservedSoftEdge++;
+    }
+    expect(preservedSoftEdge).toBeGreaterThan(100);
+
+    // Tamamen saydam (boş çizim) PNG imza olarak kabul edilmemeli -> 400
+    const emptyTransparent = await sharp({
+      create: { width: 120, height: 60, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    await expect(processSignatureImage(emptyTransparent, 50)).rejects.toMatchObject({ status: 400 });
+  });
 });

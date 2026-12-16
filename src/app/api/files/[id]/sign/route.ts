@@ -4,7 +4,7 @@ import { canAccessFile } from "@/lib/access";
 import { readFile } from "@/lib/storage";
 import { assertFilePolicy } from "@/lib/policy";
 import { saveNewFileVersion } from "@/lib/file-versions";
-import { errorResponse, limitOr429 } from "@/lib/api-helpers";
+import { clientIp, errorResponse, limitOr429 } from "@/lib/api-helpers";
 import { requireSignatureOwner, readSignatureFile } from "@/lib/signature-storage";
 import { embedSignaturesInPdf, signPdfRequestSchema } from "@/lib/pdf-sign";
 
@@ -100,6 +100,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         mimeType: "application/pdf",
         expectedVersionId: body.expectedVersionId ?? null,
         auditDetailPrefix: `PDF imzalandı (${body.placements.length} imza) · `,
+        auditIp: clientIp(req),
+        auditSource: "PDF imzalama",
       });
     } catch (err) {
       if ((err as { status?: number })?.status === 409) {

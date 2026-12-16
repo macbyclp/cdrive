@@ -17,20 +17,20 @@ import {
 
 describe("VAPID yapılandırması", () => {
   it("üç ortam değişkeninden herhangi biri eksik veya boşsa null döner (sessizce kapalı)", () => {
-    expect(getVapidConfig({} as NodeJS.ProcessEnv)).toBeNull();
-    expect(isPushConfigured({} as NodeJS.ProcessEnv)).toBe(false);
+    expect(getVapidConfig({})).toBeNull();
+    expect(isPushConfigured({})).toBe(false);
     expect(
       getVapidConfig({
         VAPID_PUBLIC_KEY: "pub",
         VAPID_PRIVATE_KEY: "priv",
-      } as NodeJS.ProcessEnv)
+      })
     ).toBeNull();
     expect(
       getVapidConfig({
         VAPID_PUBLIC_KEY: "   ",
         VAPID_PRIVATE_KEY: "priv",
         VAPID_SUBJECT: "mailto:a@example.com",
-      } as NodeJS.ProcessEnv)
+      })
     ).toBeNull();
   });
 
@@ -40,14 +40,14 @@ describe("VAPID yapılandırması", () => {
         VAPID_PUBLIC_KEY: "pub",
         VAPID_PRIVATE_KEY: "priv",
         VAPID_SUBJECT: "http://example.com",
-      } as NodeJS.ProcessEnv)
+      })
     ).toBeNull();
     expect(
       getVapidConfig({
         VAPID_PUBLIC_KEY: "pub",
         VAPID_PRIVATE_KEY: "priv",
         VAPID_SUBJECT: "bildirim@example.com",
-      } as NodeJS.ProcessEnv)
+      })
     ).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe("VAPID yapılandırması", () => {
         VAPID_PUBLIC_KEY: " pubKey123 ",
         VAPID_PRIVATE_KEY: " privKey456 ",
         VAPID_SUBJECT: " mailto:bildirim@example.com ",
-      } as NodeJS.ProcessEnv)
+      })
     ).toEqual({
       publicKey: "pubKey123",
       privateKey: "privKey456",
@@ -69,7 +69,7 @@ describe("VAPID yapılandırması", () => {
         VAPID_PUBLIC_KEY: "pubKey123",
         VAPID_PRIVATE_KEY: "privKey456",
         VAPID_SUBJECT: "https://cdrive.example.com",
-      } as NodeJS.ProcessEnv)
+      })
     ).toBe(true);
   });
 });

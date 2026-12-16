@@ -201,8 +201,10 @@ export async function embedSignaturesInPdf(
   }
 
   let pdfDoc: PDFDocument;
+  let pages: ReturnType<PDFDocument["getPages"]>;
   try {
     pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: false });
+    pages = pdfDoc.getPages();
   } catch (err) {
     if (isEncryptionError(err)) {
       throw new PdfSignError("Şifreli veya parola korumalı PDF dosyaları imzalanamaz.", 422);
@@ -210,7 +212,6 @@ export async function embedSignaturesInPdf(
     throw new PdfSignError("PDF dosyası okunamadı; dosya bozuk veya desteklenmeyen biçimde olabilir.", 422);
   }
 
-  const pages = pdfDoc.getPages();
   if (pages.length === 0) {
     throw new PdfSignError("PDF dosyasında imzalanabilecek sayfa bulunamadı.", 422);
   }

@@ -239,12 +239,11 @@ export async function processSignatureImage(
 
   const sensitivity = normalizeSensitivity(rawSensitivity);
 
-  let meta: sharp.Metadata;
-  try {
-    meta = await sharp(input, { limitInputPixels: SIGNATURE_MAX_PIXELS }).metadata();
-  } catch {
-    throw new SignatureImageError("Görsel okunamadı; dosya bozuk veya piksel sınırı aşıldı", 400);
-  }
+  const meta = await sharp(input, { limitInputPixels: SIGNATURE_MAX_PIXELS })
+    .metadata()
+    .catch(() => {
+      throw new SignatureImageError("Görsel okunamadı; dosya bozuk veya piksel sınırı aşıldı", 400);
+    });
 
   if (meta.format !== "png" && meta.format !== "jpeg" && meta.format !== "webp") {
     throw new SignatureImageError("Yalnızca PNG, JPEG veya WebP görselleri kabul edilir", 400);
@@ -293,28 +292,59 @@ export async function processSignatureImage(
   const origA = new Uint8Array(total);
 
   // Mevcut saydam pikselleri beyaz kağıt üstüne birleştirerek arka plan kestirimi yap,
-  // ancak özgün alfa kanalını saklayıp son aşamada koru.
-  for (let i = 0; i < total; i++) {
-    const p = i * 4;
-    const a = raw[p + 3];
-    origA[i] = a;
-    if (a === 255) {
-      compR[i] = raw[p];
-      compG[i] = raw[p + 1];
-      compB[i] = raw[p + 2];
-    } else if (a === 0) {
-      compR[i] = 255;
-      compG[i] = 255;
-      compB[i] = 255;
-    } else {
-      const inv = 255 - a;
-      compR[i] = Math.round((raw[p] * a + 255 * inv) / 255);
-      compG[i] = Math.round((raw[p + 1] * a + 255 * inv) / 255);
-      compB[i] = Math.round((raw[p + 2] * a + 255 * inv) / 255);
+  // ancak özgün alfa kanalını saklayıp son aşamada koru (saydam pikseller asla siyaha düşmez).
+  let transparentCount = 0;
+  let borderTotal = 0;
+  let borderTransparent = 0;
+  let opaqueCount = 0;
+  let opaquePaperCount = 0;
+
+  for (let y = 0; y < h; y++) {
+    const isBorderY = y === 0 || y === h - 1;
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      const p = i * 4;
+      const a = raw[p + 3];
+      origA[i] = a;
+      const isBorder = isBorderY || x === 0 || x === w - 1;
+      if (isBorder) borderTotal++;
+
+      if (a === 255) {
+        const rr = raw[p];
+        const gg = raw[p + 1];
+        const bb = raw[p + 2];
+        compR[i] = rr;
+        compG[i] = gg;
+        compB[i] = bb;
+        opaqueCount++;
+        const luma = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+        const chroma = (Math.max(rr, gg, bb) - Math.min(rr, gg, bb)) / 255;
+        if (luma >= 165 && chroma <= 0.14) opaquePaperCount++;
+      } else if (a === 0) {
+        transparentCount++;
+        if (isBorder) borderTransparent++;
+        compR[i] = 255;
+        compG[i] = 255;
+        compB[i] = 255;
+      } else {
+        const inv = 255 - a;
+        compR[i] = Math.round((raw[p] * a + 255 * inv) / 255);
+        compG[i] = Math.round((raw[p + 1] * a + 255 * inv) / 255);
+        compB[i] = Math.round((raw[p + 2] * a + 255 * inv) / 255);
+      }
     }
   }
 
-  const { bgR, bgG, bgB, gw, gh } = estimateLocalBackground(compR, compG, compB, w, h);
+  // Zemin zaten saydamsa (ör. tuvalde çizilmiş imza PNG'si) gölge normalizasyonu yerine saf beyaz
+  // referans kullan: kalın çizgilerin içi oyulmaz, kenar yumuşatması (anti-aliasing) bozulmaz.
+  const isTransparentCanvas =
+    transparentCount > 0 &&
+    borderTotal > 0 &&
+    borderTransparent >= borderTotal * 0.5 &&
+    (opaqueCount === 0 || opaquePaperCount / opaqueCount < 0.25);
+
+  const localBg = isTransparentCanvas ? null : estimateLocalBackground(compR, compG, compB, w, h);
 
   // Hassasiyet (0..100): yükseldikçe daha fazla kağıt gri/gölge gürültüsü temizlenir.
   const s = sensitivity / 100;
@@ -326,7 +356,7 @@ export async function processSignatureImage(
   let visibleCount = 0;
 
   for (let y = 0; y < h; y++) {
-    const fy = ((y + 0.5) * gh) / h - 0.5;
+    const fy = localBg ? ((y + 0.5) * localBg.gh) / h - 0.5 : 0;
     const row = y * w;
     for (let x = 0; x < w; x++) {
       const idx = row + x;
@@ -340,15 +370,23 @@ export async function processSignatureImage(
         continue;
       }
 
-      const fx = ((x + 0.5) * gw) / w - 0.5;
-      const localR = Math.max(24, sampleBilinear(bgR, gw, gh, fx, fy));
-      const localG = Math.max(24, sampleBilinear(bgG, gw, gh, fx, fy));
-      const localB = Math.max(24, sampleBilinear(bgB, gw, gh, fx, fy));
-      const localL = Math.max(24, 0.2126 * localR + 0.7152 * localG + 0.0722 * localB);
+      let localR = 255;
+      let localG = 255;
+      let localB = 255;
+      let localL = 255;
+      if (localBg) {
+        const fx = ((x + 0.5) * localBg.gw) / w - 0.5;
+        localR = Math.max(24, sampleBilinear(localBg.bgR, localBg.gw, localBg.gh, fx, fy));
+        localG = Math.max(24, sampleBilinear(localBg.bgG, localBg.gw, localBg.gh, fx, fy));
+        localB = Math.max(24, sampleBilinear(localBg.bgB, localBg.gw, localBg.gh, fx, fy));
+        localL = Math.max(24, 0.2126 * localR + 0.7152 * localG + 0.0722 * localB);
+      }
 
-      const r = compR[idx];
-      const g = compG[idx];
-      const b = compB[idx];
+      // Yarı saydam kenar piksellerinde (ör. çizilmiş imza kenarı) beyaza karıştırılmış renk yerine
+      // özgün mürekkep rengini değerlendirerek yumuşak alfa geçişini koru.
+      const r = oa < 255 ? raw[p] : compR[idx];
+      const g = oa < 255 ? raw[p + 1] : compG[idx];
+      const b = oa < 255 ? raw[p + 2] : compB[idx];
       const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
       const normR = Math.min(255, (r / localR) * 255);

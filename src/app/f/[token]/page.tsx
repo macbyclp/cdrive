@@ -42,6 +42,15 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+function triggerDirectDownload(url: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 export default function PublicFolderSharePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const [data, setData] = useState<FolderShareResponse | null>(null);
@@ -147,7 +156,7 @@ export default function PublicFolderSharePage({ params }: { params: Promise<{ to
     );
     // Çok büyük dosyalarda belleğe almadan doğrudan tarayıcı indirmesi başlat (parola HttpOnly çerezde).
     if (Number(file.size) > DIRECT_DOWNLOAD_THRESHOLD_BYTES) {
-      window.location.href = url;
+      triggerDirectDownload(url, file.name);
       return;
     }
     setDownloadingFileId(file.id);

@@ -196,7 +196,7 @@ describe("GET /api/files/[id]/thumbnail — biçimler, sürüm önbelleği ve s�
     ];
 
     for (const c of cases) {
-      const buf = await makeRaster(c.fmt, 400, 300);
+      const buf = await makeRaster(c.fmt, { width: 400, height: 300 });
       const { file } = await createStoredFile({
         ownerId: owner.id,
         name: `ornek.${c.ext}`,

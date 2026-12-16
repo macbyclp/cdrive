@@ -13,6 +13,7 @@ import {
   normalizeSensitivity,
   processSignatureImage,
 } from "@/lib/signature-image";
+import { enforceVirusScanBuffer } from "@/lib/virus-scan";
 
 /** Oturum sahibinin kayıtlı imza künyesini döner (yalnızca sahibine özel; taklit oturumunda 403). */
 export async function GET() {
@@ -67,6 +68,16 @@ export async function POST(req: Request) {
       new URL(req.url).searchParams.get("preview") === "1" || form.get("preview") === "1";
 
     const inputBuf = Buffer.from(await file.arrayBuffer());
+    if (!preview) {
+      await enforceVirusScanBuffer(inputBuf, {
+        fileName: file.name || "imza.png",
+        userId: user.id,
+        ip: clientIp(req),
+        targetType: "signature",
+        targetId: user.id,
+        source: "kişisel imza",
+      });
+    }
     const processed = await processSignatureImage(inputBuf, sensitivity);
 
     if (preview) {

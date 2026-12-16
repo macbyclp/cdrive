@@ -46,10 +46,16 @@ async function startMockClamd(opts: {
 
     let buf: Buffer = Buffer.alloc(0);
     let sawCmd = false;
+    let responded = false;
     const chunks: Buffer[] = [];
     const chunkSizes: number[] = [];
 
+    socket.on("error", () => {
+      // İstemci erken yanıtı okuyup bağlantıyı kapattığında oluşan RST hatalarını yoksay.
+    });
+
     socket.on("data", (data: Buffer) => {
+      if (responded) return;
       buf = Buffer.concat([buf, data]);
       if (!sawCmd) {
         const nul = buf.indexOf(0);
@@ -58,6 +64,7 @@ async function startMockClamd(opts: {
         buf = buf.subarray(nul + 1);
         sawCmd = true;
         if (cmd !== "zINSTREAM") {
+          responded = true;
           socket.end("UNKNOWN COMMAND\0");
           return;
         }
@@ -66,6 +73,7 @@ async function startMockClamd(opts: {
         const len = buf.readUInt32BE(0);
         if (len === 0) {
           buf = buf.subarray(4);
+          responded = true;
           opts.onComplete?.(Buffer.concat(chunks), chunkSizes, socket);
           return;
         }
@@ -74,7 +82,10 @@ async function startMockClamd(opts: {
         chunks.push(chunk);
         chunkSizes.push(len);
         buf = buf.subarray(4 + len);
-        if (opts.onChunk?.(chunk, socket)) return;
+        if (opts.onChunk?.(chunk, socket)) {
+          responded = true;
+          return;
+        }
       }
     });
   });

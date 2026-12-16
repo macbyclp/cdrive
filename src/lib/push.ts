@@ -28,7 +28,7 @@ export type VapidConfig = {
  * VAPID ortam değişkenlerini okur. Herhangi biri eksikse veya VAPID_SUBJECT
  * `mailto:` / `https://` ile başlamıyorsa null döner (özellik sessizce kapalı).
  */
-export function getVapidConfig(env: NodeJS.ProcessEnv = process.env): VapidConfig | null {
+export function getVapidConfig(env: Record<string, string | undefined> = process.env): VapidConfig | null {
   const publicKey = env.VAPID_PUBLIC_KEY?.trim() ?? "";
   const privateKey = env.VAPID_PRIVATE_KEY?.trim() ?? "";
   const subject = env.VAPID_SUBJECT?.trim() ?? "";
@@ -37,7 +37,7 @@ export function getVapidConfig(env: NodeJS.ProcessEnv = process.env): VapidConfi
   return { publicKey, privateKey, subject };
 }
 
-export function isPushConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isPushConfigured(env: Record<string, string | undefined> = process.env): boolean {
   return getVapidConfig(env) !== null;
 }
 

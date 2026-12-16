@@ -69,7 +69,7 @@ export class VirusScannerUnavailableError extends Error {
 }
 
 /** `CLAMAV_HOST` ortam değişkeni tanımlıysa true; boş/yoksa tarama kapalıdır. */
-export function isVirusScanEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isVirusScanEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return Boolean(env.CLAMAV_HOST?.trim());
 }
 
@@ -78,7 +78,7 @@ export function isVirusScanEnabled(env: NodeJS.ProcessEnv = process.env): boolea
  * `CLAMAV_HOST` boşsa `null` döner (tarama kapalı).
  * Host tanımlı ama `CLAMAV_PORT` geçersizse fail-closed olarak `VirusScannerUnavailableError` fırlatır.
  */
-export function getClamAvConfig(env: NodeJS.ProcessEnv = process.env): ClamAvConfig | null {
+export function getClamAvConfig(env: Record<string, string | undefined> = process.env): ClamAvConfig | null {
   const host = env.CLAMAV_HOST?.trim();
   if (!host) return null;
 
@@ -159,10 +159,13 @@ export async function scanStream(
   const responsePromise = new Promise<void>((resolve) => {
     resolveResponse = resolve;
   });
+  const stopWaiters = new Set<() => void>();
   const finishResponse = () => {
     if (!responseComplete) {
       responseComplete = true;
       resolveResponse();
+      for (const wake of stopWaiters) wake();
+      stopWaiters.clear();
     }
   };
 
@@ -225,7 +228,7 @@ export async function scanStream(
     });
 
   const writeBytes = (data: Buffer): Promise<boolean> => {
-    if (responseComplete || socketClosed || socket.destroyed || !socket.writable) {
+    if (responseComplete || socketClosed || socket.destroyed || !socket.writable || socket.writableEnded) {
       return Promise.resolve(false);
     }
     let ok: boolean;
@@ -235,12 +238,12 @@ export async function scanStream(
       if (!socketError && err instanceof Error) socketError = err;
       return Promise.resolve(false);
     }
-    if (ok) return Promise.resolve(true);
+    if (ok) return Promise.resolve(!responseComplete);
 
     return new Promise<boolean>((resolve) => {
       const onDrain = () => {
         cleanup();
-        resolve(true);
+        resolve(!responseComplete);
       };
       const onStop = () => {
         cleanup();
@@ -250,10 +253,14 @@ export async function scanStream(
         socket.off("drain", onDrain);
         socket.off("close", onStop);
         socket.off("error", onStop);
+        socket.off("end", onStop);
+        stopWaiters.delete(onStop);
       };
       socket.once("drain", onDrain);
       socket.once("close", onStop);
       socket.once("error", onStop);
+      socket.once("end", onStop);
+      stopWaiters.add(onStop);
     });
   };
 

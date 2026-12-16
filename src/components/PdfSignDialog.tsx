@@ -125,116 +125,132 @@ export default function PdfSignDialog({
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const pdfDocRef = useRef<PdfDocLike | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<PdfDocLike | null>(null);
   const [docEpoch, setDocEpoch] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const sigSrc = sigInfo
-    ? withBasePath(`/api/account/signature/image?v=${encodeURIComponent(sigInfo.updatedAt)}`)
+  const effectiveSigBlocked = impersonatedBy ? t("impersonationBlocked") : sigBlocked;
+  const effectiveSigInfo = impersonatedBy ? null : sigInfo;
+  const effectiveNoSignature = impersonatedBy ? false : noSignature;
+
+  const sigSrc = effectiveSigInfo
+    ? withBasePath(`/api/account/signature/image?v=${encodeURIComponent(effectiveSigInfo.updatedAt)}`)
     : null;
 
-  const loadAll = useCallback(async () => {
+  const handleReloadLatest = useCallback(() => {
     setLoading(true);
     setPdfError(null);
     setSaveError(null);
     setConflict(false);
     setPlacements([]);
     setSelectedId(null);
-
-    if (pdfDocRef.current) {
-      await pdfDocRef.current.destroy().catch(() => {});
-      pdfDocRef.current = null;
-    }
-
-    try {
-      // 1) Kullanıcının kayıtlı imza durumunu kontrol et (taklit oturumunda 403).
-      if (impersonatedBy) {
-        setSigBlocked(t("impersonationBlocked"));
-        setSigInfo(null);
-        setNoSignature(false);
-      } else {
-        const sigRes = await fetch(withBasePath("/api/account/signature"), { cache: "no-store" });
-        const sigData = await sigRes.json().catch(() => ({}));
-        if (sigRes.status === 403) {
-          setSigBlocked(sigData.error ?? t("impersonationBlocked"));
-          setSigInfo(null);
-          setNoSignature(false);
-        } else if (sigRes.ok && sigData.hasSignature) {
-          setSigBlocked(null);
-          setNoSignature(false);
-          setSigInfo({
-            width: Number(sigData.width) || 300,
-            height: Number(sigData.height) || 100,
-            updatedAt: String(sigData.updatedAt ?? ""),
-          });
-        } else {
-          setSigBlocked(null);
-          setSigInfo(null);
-          setNoSignature(true);
-        }
-      }
-
-      // 2) PDF baytlarını ve güncel sürüm kimliğini (X-Cdrive-Version-Id) indir.
-      const pdfRes = await fetch(withBasePath(`/api/files/${fileId}?inline=1`), { cache: "no-store" });
-      if (!pdfRes.ok) {
-        const errBody = await pdfRes.json().catch(() => ({}));
-        setPdfError(errBody.error ?? t("pdfLoadFailed"));
-        return;
-      }
-      const verId = pdfRes.headers.get("X-Cdrive-Version-Id");
-      setExpectedVersionId(verId);
-      const buf = await pdfRes.arrayBuffer();
-
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        "pdfjs-dist/build/pdf.worker.min.mjs",
-        import.meta.url
-      ).toString();
-
-      const task = pdfjs.getDocument({
-        data: new Uint8Array(buf),
-        isEvalSupported: false,
-      });
-
-      let doc: PdfDocLike;
-      try {
-        doc = (await task.promise) as unknown as PdfDocLike;
-      } catch (err) {
-        const name = (err as { name?: string })?.name ?? "";
-        const msg = String((err as { message?: string })?.message ?? "");
-        if (name === "PasswordException" || /password|encrypt/i.test(msg)) {
-          setPdfError(t("pdfEncrypted"));
-        } else {
-          setPdfError(t("pdfCorrupt"));
-        }
-        return;
-      }
-
-      const metrics: PageMetric[] = [];
-      for (let i = 1; i <= doc.numPages; i++) {
-        const p = await doc.getPage(i);
-        const vp = p.getViewport({ scale: 1 });
-        metrics.push({ pageNumber: i, width: vp.width, height: vp.height });
-      }
-
-      pdfDocRef.current = doc;
-      setPages(metrics);
-      setDocEpoch((e) => e + 1);
-    } catch {
-      setPdfError(t("pdfLoadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [fileId, impersonatedBy, t]);
+    setPdfDoc(null);
+    setPages([]);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    void loadAll();
+    let cancelled = false;
+    let loadedDoc: PdfDocLike | null = null;
+
+    Promise.resolve()
+      .then(async () => {
+        // 1) Kullanıcının kayıtlı imza durumunu kontrol et (taklit oturumunda 403).
+        if (!impersonatedBy) {
+          const sigRes = await fetch(withBasePath("/api/account/signature"), { cache: "no-store" });
+          const sigData = await sigRes.json().catch(() => ({}));
+          if (cancelled) return;
+          if (sigRes.status === 403) {
+            setSigBlocked(sigData.error ?? t("impersonationBlocked"));
+            setSigInfo(null);
+            setNoSignature(false);
+          } else if (sigRes.ok && sigData.hasSignature) {
+            setSigBlocked(null);
+            setNoSignature(false);
+            setSigInfo({
+              width: Number(sigData.width) || 300,
+              height: Number(sigData.height) || 100,
+              updatedAt: String(sigData.updatedAt ?? ""),
+            });
+          } else {
+            setSigBlocked(null);
+            setSigInfo(null);
+            setNoSignature(true);
+          }
+        }
+
+        // 2) PDF baytlarını ve güncel sürüm kimliğini (X-Cdrive-Version-Id) indir.
+        const pdfRes = await fetch(withBasePath(`/api/files/${fileId}?inline=1`), { cache: "no-store" });
+        if (cancelled) return;
+        if (!pdfRes.ok) {
+          const errBody = await pdfRes.json().catch(() => ({}));
+          if (!cancelled) setPdfError(errBody.error ?? t("pdfLoadFailed"));
+          return;
+        }
+        const verId = pdfRes.headers.get("X-Cdrive-Version-Id");
+        const buf = await pdfRes.arrayBuffer();
+        if (cancelled) return;
+        setExpectedVersionId(verId);
+
+        const pdfjs = await import("pdfjs-dist");
+        if (cancelled) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+
+        const task = pdfjs.getDocument({
+          data: new Uint8Array(buf),
+        });
+
+        let doc: PdfDocLike;
+        try {
+          doc = (await task.promise) as unknown as PdfDocLike;
+        } catch (err) {
+          if (cancelled) return;
+          const name = (err as { name?: string })?.name ?? "";
+          const msg = String((err as { message?: string })?.message ?? "");
+          if (name === "PasswordException" || /password|encrypt/i.test(msg)) {
+            setPdfError(t("pdfEncrypted"));
+          } else {
+            setPdfError(t("pdfCorrupt"));
+          }
+          return;
+        }
+
+        if (cancelled) {
+          void doc.destroy().catch(() => {});
+          return;
+        }
+        loadedDoc = doc;
+
+        const metrics: PageMetric[] = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const p = await doc.getPage(i);
+          if (cancelled) return;
+          const vp = p.getViewport({ scale: 1 });
+          metrics.push({ pageNumber: i, width: vp.width, height: vp.height });
+        }
+
+        setPdfDoc(doc);
+        setPages(metrics);
+        setDocEpoch((e) => e + 1);
+      })
+      .catch(() => {
+        if (!cancelled) setPdfError(t("pdfLoadFailed"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
     return () => {
-      if (pdfDocRef.current) {
-        void pdfDocRef.current.destroy().catch(() => {});
-        pdfDocRef.current = null;
+      cancelled = true;
+      if (loadedDoc) {
+        void loadedDoc.destroy().catch(() => {});
+        loadedDoc = null;
       }
     };
-  }, [loadAll]);
+  }, [fileId, impersonatedBy, reloadKey, t]);
 
   // Klavye kısayolları: Esc kapat, Delete/Backspace seçili imzayı sil.
   useEffect(() => {
@@ -253,17 +269,17 @@ export default function PdfSignDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose, saving, selectedId]);
 
-  const canPlace = !!sigInfo && !sigBlocked && !noSignature && !pdfError;
+  const canPlace = !!effectiveSigInfo && !effectiveSigBlocked && !effectiveNoSignature && !pdfError;
   const selectedPlacement = placements.find((p) => p.id === selectedId) ?? null;
 
   const addPlacement = useCallback(
     (pageMetric: PageMetric, cx: number, cy: number) => {
-      if (!sigInfo || sigBlocked) return;
-      const next = makePlacement(pageMetric, sigInfo, cx, cy, defaultShowDate, defaultDateText);
+      if (!effectiveSigInfo || effectiveSigBlocked) return;
+      const next = makePlacement(pageMetric, effectiveSigInfo, cx, cy, defaultShowDate, defaultDateText);
       setPlacements((prev) => [...prev, next]);
       setSelectedId(next.id);
     },
-    [sigInfo, sigBlocked, defaultShowDate, defaultDateText]
+    [effectiveSigInfo, effectiveSigBlocked, defaultShowDate, defaultDateText]
   );
 
   const updatePlacement = useCallback((id: string, patch: Partial<Placement>) => {
@@ -447,15 +463,15 @@ export default function PdfSignDialog({
         )}
 
         {/* Uyarı şeritleri (imza yok / taklit oturumu / kaydetme hatası / 409 çakışma) */}
-        {sigBlocked && (
+        {effectiveSigBlocked && (
           <div
             className="border-b px-4 py-3 text-sm sm:px-5"
             style={{ borderColor: "var(--border)", background: "var(--surface-muted)", color: "var(--danger)" }}
           >
-            {sigBlocked}
+            {effectiveSigBlocked}
           </div>
         )}
-        {!sigBlocked && noSignature && !loading && (
+        {!effectiveSigBlocked && effectiveNoSignature && !loading && (
           <div
             className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-sm sm:px-5"
             style={{ borderColor: "var(--border)", background: "var(--accent-soft)", color: "var(--accent-soft-foreground)" }}
@@ -473,7 +489,7 @@ export default function PdfSignDialog({
           >
             <span>{saveError}</span>
             {conflict && (
-              <button type="button" className="btn-secondary !py-1 text-xs" onClick={() => void loadAll()}>
+              <button type="button" className="btn-secondary !py-1 text-xs" onClick={handleReloadLatest}>
                 {t("reloadLatest")}
               </button>
             )}
@@ -506,11 +522,11 @@ export default function PdfSignDialog({
                 <PdfSignPage
                   key={`${docEpoch}-${metric.pageNumber}`}
                   metric={metric}
-                  pdfDoc={pdfDocRef.current}
+                  pdfDoc={pdfDoc}
                   zoom={zoom}
                   canPlace={canPlace}
                   placeOnTap={placeOnTap}
-                  sigInfo={sigInfo}
+                  sigInfo={effectiveSigInfo}
                   sigSrc={sigSrc}
                   placements={placements.filter((p) => p.page === metric.pageNumber)}
                   selectedId={selectedId}

@@ -130,7 +130,6 @@ export async function getPdfThumbnail(
     const pdfjs = await loadPdfJs();
     const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(buf),
-      isEvalSupported: false,
       useSystemFonts: true,
     });
 

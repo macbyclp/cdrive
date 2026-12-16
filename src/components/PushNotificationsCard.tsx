@@ -97,8 +97,49 @@ export default function PushNotificationsCard() {
   }, [syncBrowserState]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    fetch(withBasePath("/api/account/push"))
+      .then(async (res) => {
+        if (!res.ok) {
+          if (!cancelled) setLoaded(true);
+          return;
+        }
+        const data = (await res.json()) as PushStateResponse;
+        if (cancelled) return;
+        setEnabled(!!data.enabled);
+        setPublicKey(data.publicKey ?? null);
+        setSubscriptions(Array.isArray(data.subscriptions) ? data.subscriptions : []);
+        setLoaded(true);
+        if (data.enabled) {
+          const ok = isPushSupported();
+          setSupported(ok);
+          if (!ok) {
+            setCurrentHash(null);
+            return;
+          }
+          setPermission(Notification.permission);
+          try {
+            const reg = await navigator.serviceWorker.getRegistration(withBasePath("/"));
+            const sub = await reg?.pushManager.getSubscription();
+            if (cancelled) return;
+            if (sub?.endpoint) {
+              const hash = await sha256Hex(sub.endpoint);
+              if (!cancelled) setCurrentHash(hash);
+            } else {
+              setCurrentHash(null);
+            }
+          } catch {
+            if (!cancelled) setCurrentHash(null);
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Sunucuda VAPID yoksa özellik sessizce kapalıdır.
   if (!loaded || !enabled || !publicKey) return null;
