@@ -176,6 +176,7 @@ model User {
   fileStars    FileStar[]
   folderStars  FolderStar[]
   notifications Notification[]
+  pushSubscriptions PushSubscription[]
   sessions     Session[]
   passwordResetTokens PasswordResetToken[]
   claudeProposals ClaudeProposal[]
@@ -891,4 +892,25 @@ model ApiToken {
 
   @@index([userId])
   @@map("api_tokens")
+}
+
+/// Web Push bildirimi cihaz aboneliği — kullanıcının tarayıcı/PWA bildirimlerini alması için.
+/// endpoint uzun olabileceği için MySQL indeks sınırı nedeniyle benzersizlik SHA-256 özeti
+/// (endpointHash) üzerinden sağlanır.
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId    String?
+  endpoint     String   @db.Text
+  endpointHash String   @unique @db.VarChar(64)
+  p256dh       String   @db.VarChar(255)
+  auth         String   @db.VarChar(255)
+  userAgent    String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, sessionId])
+  @@map("push_subscriptions")
 }
