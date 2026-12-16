@@ -15,6 +15,7 @@ import CommentsDialog from "@/components/CommentsDialog";
 import ApprovalDialog from "@/components/ApprovalDialog";
 import MoveDialog from "@/components/MoveDialog";
 import ScanDialog from "@/components/ScanDialog";
+import PdfSignDialog from "@/components/PdfSignDialog";
 import NavIcon, { type NavIconName } from "@/components/NavIcons";
 import { isGlassSkin } from "@/lib/skin";
 import RowMenu, { type RowMenuItem } from "@/components/RowMenu";
@@ -98,6 +99,7 @@ function DriveInner() {
   const [uploadRequestTarget, setUploadRequestTarget] = useState<{ id: string; name: string } | null>(null);
   const [versionsTarget, setVersionsTarget] = useState<{ id: string; name: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<{ id: string; name: string; mimeType: string } | null>(null);
+  const [signTarget, setSignTarget] = useState<{ id: string; name: string } | null>(null);
   const [officeTarget, setOfficeTarget] = useState<{ id: string; name: string } | null>(null);
   const [officeChoiceTarget, setOfficeChoiceTarget] = useState<FileItem | null>(null);
   const [tagTarget, setTagTarget] = useState<{ type: "file" | "folder"; id: string; name: string; tags: Tag[] } | null>(
@@ -823,6 +825,9 @@ function DriveInner() {
     }
     return [
       { label: t("menu.download"), onClick: () => downloadFile(f) },
+      ...(f.mimeType === "application/pdf" || extOf(f.name) === "pdf"
+        ? [{ label: t("menu.signPdf"), onClick: () => setSignTarget({ id: f.id, name: f.name }) }]
+        : []),
       ...(f.name.toLowerCase().endsWith(".zip") && view === "root" ? [{ label: t("menu.extractZip"), onClick: () => extractZipFile(f) }] : []),
       { label: t("menu.share"), onClick: () => setShareTarget({ type: "file", id: f.id, name: f.name }) },
       ...officeMenuItem(f),
@@ -1671,6 +1676,21 @@ function DriveInner() {
           fileName={previewTarget.name}
           mimeType={previewTarget.mimeType}
           onClose={() => setPreviewTarget(null)}
+        />
+      )}
+      {signTarget && (
+        <PdfSignDialog
+          fileId={signTarget.id}
+          fileName={signTarget.name}
+          impersonatedBy={user.impersonatedBy}
+          onClose={() => setSignTarget(null)}
+          onSaved={(versionNo) => {
+            const signedName = signTarget.name;
+            setSignTarget(null);
+            toast(t("toast.pdfSigned", { name: signedName, version: versionNo }), "success");
+            load();
+            refreshMe();
+          }}
         />
       )}
       {officeChoiceTarget && (
