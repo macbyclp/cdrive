@@ -53,6 +53,13 @@ export async function uploadsDir(): Promise<string> {
   return dir;
 }
 
+/** Sürüm kimliğine göre üretilen küçük resim önbellek dizini (STORAGE_ROOT/.thumbnails). */
+export async function thumbnailsDir(): Promise<string> {
+  const dir = path.join(STORAGE_ROOT, ".thumbnails");
+  await fs.mkdir(dir, { recursive: true });
+  return dir;
+}
+
 /** Geçici bir dosyayı (uploadsDir içinde) kopyalamadan kalıcı depolamaya alır; yeni storage key döner. */
 export async function moveIntoStorage(srcPath: string): Promise<string> {
   await ensureRoot();

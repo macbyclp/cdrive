@@ -39,6 +39,7 @@ export type FileItem = {
   size: string;
   folderId: string | null;
   ownerId: string;
+  currentVersionId?: string | null;
   createdAt: string;
   updatedAt: string;
   tags?: Tag[];

@@ -15,6 +15,7 @@ import CommentsDialog from "@/components/CommentsDialog";
 import ApprovalDialog from "@/components/ApprovalDialog";
 import MoveDialog from "@/components/MoveDialog";
 import ScanDialog from "@/components/ScanDialog";
+import FileThumbnail from "@/components/FileThumbnail";
 import NavIcon, { type NavIconName } from "@/components/NavIcons";
 import { isGlassSkin } from "@/lib/skin";
 import RowMenu, { type RowMenuItem } from "@/components/RowMenu";
@@ -25,7 +26,7 @@ import { errorOf, xhrUpload, type XhrUploadResult } from "@/lib/upload-xhr";
 import { CHUNKED_THRESHOLD, chunkedUpload } from "@/lib/chunk-upload";
 import { useMe } from "@/lib/useMe";
 import type { Crumb, FileItem, FolderItem, Tag } from "@/lib/types";
-import { badgeColorForMime, extOf, formatBytesStr, formatDate, iconForMime, officeDocType, previewKind } from "@/lib/format";
+import { extOf, formatBytesStr, formatDate, officeDocType, previewKind } from "@/lib/format";
 import { withBasePath } from "@/lib/basePath";
 
 // Tarayıcının File and Directory Entries API'si (webkitGetAsEntry) resmi DOM tiplerinde tam
@@ -1452,6 +1453,7 @@ function DriveInner() {
                 <FileCard
                   key={f.id}
                   file={f}
+                  isTrash={isTrash}
                   selectable={canBulk}
                   selected={isSelected("file", f.id)}
                   onToggleSelect={() => toggleSelect("file", f.id)}
@@ -1585,12 +1587,7 @@ function DriveInner() {
                     />
                   )}
                   <button className="flex min-w-0 flex-1 items-center gap-3 text-left" disabled={isTrash} onClick={() => openFile(f)}>
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg"
-                      style={{ background: `${badgeColorForMime(f.mimeType)}1f` }}
-                    >
-                      {iconForMime(f.mimeType)}
-                    </span>
+                    <FileThumbnail file={f} variant="list" disabled={isTrash} />
                     <span className="truncate text-sm font-medium" style={{ color: "var(--text-primary)" }}>
                       {f.name}
                     </span>
@@ -2133,6 +2130,7 @@ function FolderCard({
 
 function FileCard({
   file,
+  isTrash,
   onOpen,
   menuItems,
   selectable,
@@ -2145,6 +2143,7 @@ function FileCard({
   onDragEnd,
 }: {
   file: FileItem;
+  isTrash?: boolean;
   onOpen?: () => void;
   menuItems: RowMenuItem[];
   selectable?: boolean;
@@ -2169,12 +2168,7 @@ function FileCard({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      <span
-        className="flex h-14 w-14 items-center justify-center rounded-xl text-2xl"
-        style={{ background: `${badgeColorForMime(file.mimeType)}1f` }}
-      >
-        {iconForMime(file.mimeType)}
-      </span>
+      <FileThumbnail file={file} variant="grid" disabled={isTrash} />
       <span className="line-clamp-2 w-full text-sm font-medium break-words" style={{ color: "var(--text-primary)" }}>
         {file.name}
       </span>
