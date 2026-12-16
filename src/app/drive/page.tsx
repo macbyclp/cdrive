@@ -94,7 +94,7 @@ function DriveInner() {
   const [breadcrumb, setBreadcrumb] = useState<Crumb[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; canEdit?: boolean } | null>(null);
   const [uploadRequestTarget, setUploadRequestTarget] = useState<{ id: string; name: string } | null>(null);
   const [versionsTarget, setVersionsTarget] = useState<{ id: string; name: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<{ id: string; name: string; mimeType: string } | null>(null);
@@ -798,7 +798,7 @@ function DriveInner() {
     const canEdit = f.canEdit ?? (user?.role === "ADMIN" || f.ownerId === user?.id || f.myPermission === "EDIT");
     return [
       { label: t("menu.downloadZip"), onClick: () => downloadFolderZip(f) },
-      { label: t("menu.share"), onClick: () => setShareTarget({ type: "folder", id: f.id, name: f.name }) },
+      { label: t("menu.share"), onClick: () => setShareTarget({ type: "folder", id: f.id, name: f.name, canEdit }) },
       ...(canEdit
         ? [{ label: t("menu.requestFiles"), onClick: () => setUploadRequestTarget({ id: f.id, name: f.name }) }]
         : []),
@@ -1549,7 +1549,17 @@ function DriveInner() {
                         <button className="btn-ghost" onClick={() => downloadFolderZip(f)}>
                           {t("row.download")}
                         </button>
-                        <button className="btn-ghost" onClick={() => setShareTarget({ type: "folder", id: f.id, name: f.name })}>
+                        <button
+                          className="btn-ghost"
+                          onClick={() =>
+                            setShareTarget({
+                              type: "folder",
+                              id: f.id,
+                              name: f.name,
+                              canEdit: f.canEdit ?? (user?.role === "ADMIN" || f.ownerId === user?.id || f.myPermission === "EDIT"),
+                            })
+                          }
+                        >
                           {t("row.share")}
                         </button>
                       </>
@@ -1647,6 +1657,7 @@ function DriveInner() {
           targetType={shareTarget.type}
           targetId={shareTarget.id}
           targetName={shareTarget.name}
+          canEdit={shareTarget.canEdit}
           onClose={() => setShareTarget(null)}
         />
       )}

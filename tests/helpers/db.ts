@@ -69,6 +69,7 @@ export async function cleanupTestData(opts: { userIds?: string[]; departmentIds?
     // Folder/File cascade'leri (onDelete: Cascade tanımlı ilişkiler için) devreye girer;
     // klasör/dosya ağacı kullanıcı silinmeden önce ayrıca temizlenmeli çünkü
     // Folder/File.ownerId ilişkisinde cascade tanımlı değil.
+    await prisma.folderShareLink.deleteMany({ where: { createdById: { in: opts.userIds } } });
     await prisma.uploadRequest.deleteMany({ where: { createdById: { in: opts.userIds } } });
     await prisma.file.deleteMany({ where: { ownerId: { in: opts.userIds } } });
     await prisma.folder.deleteMany({ where: { ownerId: { in: opts.userIds } } });

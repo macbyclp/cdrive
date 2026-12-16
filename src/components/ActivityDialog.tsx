@@ -28,6 +28,9 @@ const ACTION_LABELS: Record<string, string> = {
   UPLOAD_REQUEST_CREATE: "dosya isteği oluşturdu",
   UPLOAD_REQUEST_REVOKE: "dosya isteğini iptal etti",
   UPLOAD_REQUEST_UPLOAD: "dosya isteğiyle yükledi",
+  FOLDER_SHARE_CREATE: "klasör paylaşım bağlantısı oluşturdu",
+  FOLDER_SHARE_REVOKE: "klasör paylaşım bağlantısını iptal etti",
+  FOLDER_SHARE_DOWNLOAD: "klasör bağlantısıyla indirdi",
 };
 
 export default function ActivityDialog({

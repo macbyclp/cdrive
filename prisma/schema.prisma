@@ -70,6 +70,9 @@ enum AuditAction {
   UPLOAD_REQUEST_CREATE
   UPLOAD_REQUEST_REVOKE
   UPLOAD_REQUEST_UPLOAD
+  FOLDER_SHARE_CREATE
+  FOLDER_SHARE_REVOKE
+  FOLDER_SHARE_DOWNLOAD
 }
 
 enum NotificationType {
@@ -171,6 +174,7 @@ model User {
   filePermissions FilePermission[] @relation("FilePermissionUser")
   folderPermissions FolderPermission[] @relation("FolderPermissionUser")
   shareLinks   ShareLink[]
+  folderShareLinks FolderShareLink[]
   uploadRequests UploadRequest[]
   auditLogs    AuditLog[]
   fileStars    FileStar[]
@@ -287,6 +291,7 @@ model Folder {
   permissions FolderPermission[]
   stars       FolderStar[]
   tags        FolderTag[]
+  folderShareLinks FolderShareLink[]
   uploadRequests UploadRequest[]
 
   @@index([parentId])
@@ -492,6 +497,25 @@ model ShareLink {
   createdAt DateTime @default(now())
 
   @@map("share_links")
+}
+
+/// Herkese açık klasör paylaşım bağlantısı — dışarıdan biri hesapsız olarak klasör ve alt klasörlerde gezinebilir,
+/// tek dosya veya tümünü ZIP olarak indirebilir.
+model FolderShareLink {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  folderId     String
+  folder       Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User     @relation(fields: [createdById], references: [id])
+  expiresAt    DateTime
+  passwordHash String?
+  revoked      Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([folderId])
+  @@index([createdById])
+  @@map("folder_share_links")
 }
 
 /// Dosya isteme bağlantısı — dışarıdan biri hesapsız olarak belirli bir klasöre dosya yükler.
