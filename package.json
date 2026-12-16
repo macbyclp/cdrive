@@ -35,8 +35,10 @@
     "qrcode": "^1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "sharp": "^0.35.6",
     "tesseract.js": "^7.0.0",
     "uuid": "^14.0.1",
+    "web-push": "^4.0.0",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
@@ -54,6 +56,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/uuid": "^10.0.0",
+    "@types/web-push": "^3.6.4",
     "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.0.5",
     "@vitest/coverage-v8": "^5.1.2",
